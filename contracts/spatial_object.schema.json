@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "spatial_object.schema.json",
+  "title": "SpatialObject",
+  "description": "Một vật thể đã phát hiện (YOLO) + khoảng cách (Depth) + trạng thái theo dõi (Kalman2D). Tọa độ bbox chuẩn hóa 0..1 theo ảnh đã xoay về Portrait.",
+  "type": "object",
+  "required": ["schema_version", "frame_id", "class_id", "class_name", "confidence", "bbox"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0" },
+    "frame_id": { "type": "integer", "minimum": 0 },
+    "track_id": { "type": ["integer", "null"], "minimum": 0, "description": "null nếu chưa được tracker gán." },
+    "class_id": { "type": "integer", "minimum": 0, "maximum": 11, "description": "Chỉ số trong danh sách 12 lớp (TV1 chốt trong ai_pipeline/classes.yaml)." },
+    "class_name": { "type": "string", "minLength": 1 },
+    "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+    "bbox": {
+      "type": "object",
+      "required": ["x_min", "y_min", "x_max", "y_max"],
+      "additionalProperties": false,
+      "properties": {
+        "x_min": { "type": "number", "minimum": 0, "maximum": 1 },
+        "y_min": { "type": "number", "minimum": 0, "maximum": 1 },
+        "x_max": { "type": "number", "minimum": 0, "maximum": 1 },
+        "y_max": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    },
+    "depth": {
+      "type": "object",
+      "description": "Do model Depth + calibrate_affine (TV2) cung cấp.",
+      "required": ["d_horiz_m", "source"],
+      "additionalProperties": false,
+      "properties": {
+        "d_raw_m": { "type": "number", "minimum": 0, "description": "Khoảng cách theo tia nhìn trước khi bù pitch." },
+        "d_horiz_m": { "type": "number", "minimum": 0, "description": "Khoảng cách ngang trên mặt đất sau khi bù pitch." },
+        "source": { "type": "string", "enum": ["YOLO26N_DEPTH", "DEPTH_ANYTHING_V2", "PLAN_B"] }
+      }
+    },
+    "bearing_deg": { "type": "number", "minimum": -90, "maximum": 90, "description": "Góc lệch so với hướng đi; âm = bên trái." },
+    "motion": {
+      "type": "object",
+      "description": "Trạng thái Kalman2D [u, u_dot, d, d_dot].",
+      "additionalProperties": false,
+      "properties": {
+        "u": { "type": "number", "description": "Vị trí ngang chuẩn hóa 0..1." },
+        "u_dot": { "type": "number", "description": "Đơn vị/giây." },
+        "d": { "type": "number", "minimum": 0, "description": "Mét." },
+        "d_dot": { "type": "number", "description": "Mét/giây; âm = đang lại gần." },
+        "ttc_s": { "type": ["number", "null"], "minimum": 0, "description": "Time-To-Collision; null nếu không lại gần." }
+      }
+    }
+  }
+}

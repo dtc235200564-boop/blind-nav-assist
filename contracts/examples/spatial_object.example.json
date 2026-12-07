@@ -1,0 +1,12 @@
+{
+  "schema_version": "1.0",
+  "frame_id": 1024,
+  "track_id": 7,
+  "class_id": 3,
+  "class_name": "motorbike",
+  "confidence": 0.87,
+  "bbox": { "x_min": 0.41, "y_min": 0.52, "x_max": 0.66, "y_max": 0.88 },
+  "depth": { "d_raw_m": 2.35, "d_horiz_m": 2.31, "source": "DEPTH_ANYTHING_V2" },
+  "bearing_deg": 4.0,
+  "motion": { "u": 0.535, "u_dot": 0.01, "d": 2.31, "d_dot": -1.1, "ttc_s": 2.1 }
+}

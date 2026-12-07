@@ -1,0 +1,40 @@
+# Model & dữ liệu lớn (chia sẻ qua Drive)
+*.tflite
+*.onnx
+*.pt
+*.pth
+*.mp4
+*.mov
+*.avi
+datasets/
+runs/
+raw_data/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# Android / Kotlin / Gradle
+.gradle/
+build/
+local.properties
+*.apk
+*.aab
+captures/
+.cxx/
+.externalNativeBuild/
+
+# IDE / hệ điều hành
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Bí mật
+.env
+*.keystore
+*.jks

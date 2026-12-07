@@ -1,0 +1,15 @@
+{
+  "schema_version": "1.0",
+  "alert_id": 15,
+  "timestamp_ns": 583920131000000,
+  "frame_id": 1024,
+  "level": "CRITICAL",
+  "hazard_type": "H1_STATIC_OBSTACLE",
+  "direction": "CENTER",
+  "audio_clip": "STOP",
+  "haptic_pattern": "CRITICAL",
+  "ttc_s": 2.1,
+  "distance_m": 2.31,
+  "source_track_id": 7,
+  "fault_reason": null
+}
