@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "hazard_alert.schema.json",
+  "title": "HazardAlert",
+  "description": "Một cảnh báo core_engine (TV4) gửi sang lớp âm thanh/rung của Android (TV3).",
+  "type": "object",
+  "required": ["schema_version", "alert_id", "timestamp_ns", "level", "hazard_type", "direction", "audio_clip", "haptic_pattern"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0" },
+    "alert_id": { "type": "integer", "minimum": 0 },
+    "timestamp_ns": { "type": "integer", "minimum": 0, "description": "Cùng đồng hồ với FramePacket.timestamp_ns." },
+    "frame_id": { "type": ["integer", "null"], "minimum": 0, "description": "Khung gây ra cảnh báo; null với FAIL_SAFE từ Watchdog." },
+    "level": { "type": "string", "enum": ["HIGH", "CRITICAL", "FAIL_SAFE"] },
+    "hazard_type": {
+      "type": "string",
+      "enum": ["H1_STATIC_OBSTACLE", "H2_DROP_OFF", "H3_HEAD_LEVEL", "H4_MOVING_CROSSING", "SYSTEM_FAULT"]
+    },
+    "direction": { "type": "string", "enum": ["LEFT", "CENTER", "RIGHT", "NONE"] },
+    "audio_clip": { "type": "string", "enum": ["STOP", "LEFT", "RIGHT", "NONE"], "description": "Clip SoundPool 1 từ ≤ 300 ms: 'Dừng!', 'Trái!', 'Phải!'." },
+    "haptic_pattern": { "type": "string", "enum": ["HIGH", "CRITICAL", "FAIL_SAFE", "NONE"] },
+    "ttc_s": { "type": ["number", "null"], "minimum": 0 },
+    "distance_m": { "type": ["number", "null"], "minimum": 0 },
+    "source_track_id": { "type": ["integer", "null"], "minimum": 0 },
+    "fault_reason": {
+      "type": ["string", "null"],
+      "enum": ["STALE", "STALL", "QUALITY_REJECT", "THERMAL", null],
+      "description": "Chỉ dùng khi level = FAIL_SAFE."
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "level": { "const": "FAIL_SAFE" } } },
+      "then": { "required": ["fault_reason"], "properties": { "fault_reason": { "type": "string" } } }
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "schema_version": "1.0",
+  "alert_id": 16,
+  "timestamp_ns": 583920900000000,
+  "frame_id": null,
+  "level": "FAIL_SAFE",
+  "hazard_type": "SYSTEM_FAULT",
+  "direction": "NONE",
+  "audio_clip": "NONE",
+  "haptic_pattern": "FAIL_SAFE",
+  "ttc_s": null,
+  "distance_m": null,
+  "source_track_id": null,
+  "fault_reason": "STALE"
+}
