@@ -1,0 +1,5 @@
+jsonschema>=4.20
+opencv-python>=4.9,<5  # bản 5.x đã bỏ Haar Cascade
+numpy>=1.26
+# Tùy chọn, để dùng model YOLO cho mặt/biển số:
+# ultralytics>=8.3
