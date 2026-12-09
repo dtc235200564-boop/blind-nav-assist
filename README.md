@@ -22,7 +22,7 @@ Camera + IMU ─► FramePacket ─► YOLO + Depth ─► SpatialObject[] ─�
 |---|---|
 | TV1: Triệu Văn Đại | AI Detection, Dataset & Model Export |
 | TV2: Hứa Minh Thái | Depth Estimation, Calibration & Kinematics |
-| TV3: Tạ Ngọc Rương | Android Platform & Eyes-Free UX |
+| TV3: Tạ Ngọc Dương | Android Platform & Eyes-Free UX |
 | TV4: Lý Trọng Nhân | Core Engine, Safety Watchdog & QA |
 
 ## Bắt đầu
