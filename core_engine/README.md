@@ -4,13 +4,15 @@ Phụ trách: TV4. Kotlin thuần (KHÔNG phụ thuộc Android SDK) để Unit 
 ## Đã có
 | File | Việc |
 |---|---|
-| `Mode.kt` | 3 chế độ INDOOR / OUTDOOR / OUTDOOR_BUSY → kích thước buffer 12 / 16 / 20, T_STALE 450 / 600 / 750 ms (chờ chốt ở Gate 1) |
+| `Mode.kt` | 3 chế độ theo nhiệt NORMAL / MODERATE / SEVERE → buffer 12 / 16 / 20, T_STALE 450 / 600 / 750 ms |
 | `DynamicRingBuffer.kt` | Giữ N khung hình mới nhất, đổi kích thước lúc chạy, an toàn đa luồng |
-| `QualityGate.kt` | Loại khung xấu: TILT (nghiêng) → LENS_COVERED (che lens) → DARK (tối) → BLUR (mờ). Ngưỡng trong `QualityGateConfig`, cần chỉnh theo dữ liệu thực địa |
+| `QualityGate.kt` | Loại khung xấu: TILT (\|pitch\| > 45°, \|roll\| > 35°) → LENS_COVERED → DARK → BLUR. Ngưỡng trong `QualityGateConfig` |
+| `ModeAwareWatchdog.kt` | NORMAL → DEGRADED → FAIL_SAFE → RECOVER; báo FAIL_SAFE khi cắt luồng YOLO/Depth, camera đứng, ảnh xấu kéo dài |
+| `Kalman2D.kt` | Theo dõi [u, u_dot, d, d_dot], lọc bước chân 1.5 Hz, TTC; `CollisionAssessor`: Proximity ≤ 1.2 m báo ngay, TTC ≤ 2.5 s xác nhận 3 khung |
 
 ## Cách TV3 dùng trong app Android
 ```kotlin
-val buffer = DynamicRingBuffer.forMode<FrameData>(Mode.OUTDOOR)
+val buffer = DynamicRingBuffer.forMode<FrameData>(Mode.NORMAL)
 val gate = QualityGate()
 
 // trong ImageAnalysis.Analyzer của CameraX:
@@ -31,4 +33,4 @@ Sau đó:
 ```
 Hoặc mở thư mục `core_engine/` bằng IntelliJ IDEA / Android Studio và bấm ▶ cạnh tên class test.
 
-Tuần 1 còn: `ModeAwareWatchdog` (Thứ 4), `Kalman2D` (Thứ 7).
+Tuần 2: ghép YOLO ↔ Depth theo thời điểm, Risk Scorer, Step Memory.

@@ -45,19 +45,19 @@ class QualityGateTest {
 
     @Test
     fun `may nghieng doc qua muc thi bao TILT`() {
-        val r = gate.check(checkerboard(60, 200), w, h, pitchDeg = 40.0, rollDeg = okRoll)
+        val r = gate.check(checkerboard(60, 200), w, h, pitchDeg = 50.0, rollDeg = okRoll)
         assertEquals(RejectReason.TILT, r.reason)
     }
 
     @Test
     fun `may nghieng ngang qua muc thi bao TILT`() {
-        val r = gate.check(checkerboard(60, 200), w, h, pitchDeg = okPitch, rollDeg = -35.0)
+        val r = gate.check(checkerboard(60, 200), w, h, pitchDeg = okPitch, rollDeg = -40.0)
         assertEquals(RejectReason.TILT, r.reason)
     }
 
     @Test
     fun `nghieng nhe trong nguong thi van qua`() {
-        val r = gate.check(checkerboard(60, 200), w, h, pitchDeg = 20.0, rollDeg = 10.0)
+        val r = gate.check(checkerboard(60, 200), w, h, pitchDeg = 40.0, rollDeg = 30.0)
         assertTrue(r.passed)
     }
 

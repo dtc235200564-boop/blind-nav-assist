@@ -21,9 +21,10 @@ data class QualityResult(
  * Ngưỡng của QualityGate. Đây là giá trị KHỞI ĐIỂM, cần chỉnh lại theo dữ liệu thực địa (Thứ 5, 6).
  */
 data class QualityGateConfig(
-    val targetPitchDeg: Double = 10.0, // góc đeo ngực mục tiêu
-    val maxPitchErrorDeg: Double = 15.0, // lệch quá ±15° so với mục tiêu -> nghiêng
-    val maxRollDeg: Double = 25.0, // nghiêng ngang quá 25° -> nghiêng
+    // Ngưỡng nghiêng theo tài liệu Pipeline (Bước 1): |pitch| > 45° hoặc |roll| > 35° là nghiêng quá mức.
+    // (Đây là ngưỡng "máy tuột/rơi", khác với hướng dẫn đeo đúng góc 10° ± 2° lúc onboarding.)
+    val maxAbsPitchDeg: Double = 45.0,
+    val maxAbsRollDeg: Double = 35.0,
     val minContrast: Double = 6.0, // ảnh gần như một màu (ngón tay / áo che lens)
     val minBrightness: Double = 35.0, // quá tối
     val minBlurScore: Double = 40.0, // quá mờ (rung khi bước)
@@ -71,8 +72,8 @@ class QualityGate(private val config: QualityGateConfig = QualityGateConfig()) {
         val stats = computeStats(luma, width, height, rowStride)
 
         val reason = when {
-            abs(pitchDeg - config.targetPitchDeg) > config.maxPitchErrorDeg ||
-                abs(rollDeg) > config.maxRollDeg -> RejectReason.TILT
+            abs(pitchDeg) > config.maxAbsPitchDeg ||
+                abs(rollDeg) > config.maxAbsRollDeg -> RejectReason.TILT
             stats.contrast < config.minContrast -> RejectReason.LENS_COVERED
             stats.brightness < config.minBrightness -> RejectReason.DARK
             stats.blurScore < config.minBlurScore -> RejectReason.BLUR

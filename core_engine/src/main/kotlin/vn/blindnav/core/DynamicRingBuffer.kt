@@ -95,7 +95,7 @@ class DynamicRingBuffer<T>(capacity: Int) {
         head = count % newCapacity
     }
 
-    /** Đổi kích thước theo chế độ (INDOOR=12, OUTDOOR=16, OUTDOOR_BUSY=20). */
+    /** Đổi kích thước theo chế độ (NORMAL=12, MODERATE=16, SEVERE=20). */
     fun resizeFor(mode: Mode) = resize(mode.ringBufferSize)
 
     @Synchronized

@@ -37,7 +37,7 @@ class DynamicRingBufferTest {
 
     @Test
     fun `them 25 khung vao bo dem 20 thi con dung 20 khung moi nhat`() {
-        val buf = DynamicRingBuffer.forMode<Int>(Mode.OUTDOOR_BUSY)
+        val buf = DynamicRingBuffer.forMode<Int>(Mode.SEVERE)
         repeat(25) { buf.push(it) }
         assertEquals(20, buf.size)
         assertEquals((5..24).toList(), buf.toList())
@@ -55,9 +55,9 @@ class DynamicRingBufferTest {
 
     @Test
     fun `thu nho giu lai phan tu moi nhat`() {
-        val buf = DynamicRingBuffer.forMode<Int>(Mode.OUTDOOR_BUSY) // 20
+        val buf = DynamicRingBuffer.forMode<Int>(Mode.SEVERE) // 20
         repeat(20) { buf.push(it) }
-        buf.resizeFor(Mode.INDOOR) // 12
+        buf.resizeFor(Mode.NORMAL) // 12
         assertEquals(12, buf.capacity)
         assertEquals((8..19).toList(), buf.toList())
         buf.push(100)
@@ -66,9 +66,9 @@ class DynamicRingBufferTest {
 
     @Test
     fun `phong to giu du lieu va them tiep binh thuong`() {
-        val buf = DynamicRingBuffer.forMode<Int>(Mode.INDOOR) // 12
+        val buf = DynamicRingBuffer.forMode<Int>(Mode.NORMAL) // 12
         repeat(15) { buf.push(it) } // còn 3..14
-        buf.resizeFor(Mode.OUTDOOR) // 16
+        buf.resizeFor(Mode.MODERATE) // 16
         assertEquals(16, buf.capacity)
         assertEquals((3..14).toList(), buf.toList())
         repeat(6) { buf.push(100 + it) }

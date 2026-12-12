@@ -1,16 +1,20 @@
 package vn.blindnav.core
 
 /**
- * Chế độ hoạt động, khớp với `mode` trong contracts/frame_packet.schema.json.
+ * Chế độ hệ thống theo tài liệu Pipeline (Bước 4): đổi theo TRẠNG THÁI NHIỆT của điện thoại.
+ * Máy càng nóng -> AI chạy càng thưa -> phải giữ nhiều khung hơn và chờ lâu hơn trước khi coi dữ liệu là "cũ".
  *
- * Mỗi chế độ quyết định:
- *  - [ringBufferSize]: giữ bao nhiêu khung hình gần nhất (12 / 16 / 20).
- *  - [tStaleMs]: sau bao lâu không có kết quả AI mới thì coi dữ liệu là "cũ" (dùng cho Watchdog, Thứ 4).
+ * | Chế độ        | Khi nào                 | Depth / YOLO        | Ring Buffer | T_STALE |
+ * |---------------|-------------------------|---------------------|-------------|---------|
+ * | NORMAL        | nhiệt bình thường       | 5–8 / 15–20 FPS     | 12 khung    | 450 ms  |
+ * | MODERATE      | Android báo MODERATE    | 3–4 / 12–15 FPS     | 16 khung    | 600 ms  |
+ * | SEVERE        | SEVERE hoặc Plan B2     | 2–3 / 10–12 FPS     | 20 khung    | 750 ms  |
  *
- * LƯU Ý: ánh xạ chế độ -> số liệu là đề xuất ban đầu, cần cả nhóm chốt ở họp Gate 1.
+ * T_STALE = P_max + L_P95 + 100 ms (mặc định khi L_P95 ≤ 150 ms). Chốt lại sau Gate 1 nếu L_P95 khác.
+ * Mỗi lần đổi chế độ phải đổi CẢ Ring Buffer ([DynamicRingBuffer.resizeFor]) VÀ T_STALE ([ModeAwareWatchdog.setMode]).
  */
 enum class Mode(val ringBufferSize: Int, val tStaleMs: Long) {
-    INDOOR(ringBufferSize = 12, tStaleMs = 450),
-    OUTDOOR(ringBufferSize = 16, tStaleMs = 600),
-    OUTDOOR_BUSY(ringBufferSize = 20, tStaleMs = 750),
+    NORMAL(ringBufferSize = 12, tStaleMs = 450),
+    MODERATE(ringBufferSize = 16, tStaleMs = 600),
+    SEVERE(ringBufferSize = 20, tStaleMs = 750),
 }
