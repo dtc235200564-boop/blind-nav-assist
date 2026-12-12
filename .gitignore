@@ -38,3 +38,6 @@ Thumbs.db
 .env
 *.keystore
 *.jks
+
+# Gradle (core_engine)
+.kotlin/
