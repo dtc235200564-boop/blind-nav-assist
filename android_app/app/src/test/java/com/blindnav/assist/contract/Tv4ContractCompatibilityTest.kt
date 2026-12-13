@@ -5,13 +5,37 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Kiểm thử đơn vị cho 4 kiểu dữ liệu staging ([DetectionFrame], [DepthResult], [Alert], [Mode])
- * và lớp tương thích [Tv4ContractCompatibility] với `contracts/` v1.0 của TV4.
+ * Kiểm thử đơn vị cho 4 kiểu dữ liệu staging ([DetectionFrame], [DepthResult], [Alert], [Mode]),
+ * [FramePacket] và [ContractJsonSerializer] khớp `contracts/` v1.0 của TV4.
  */
 class Tv4ContractCompatibilityTest {
 
     @Test
-    fun spatialObjectPayload_matchesTv4SchemaV1Keys() {
+    fun framePacketJson_containsAllRequiredTv4SchemaFields() {
+        val packet = FramePacket(
+            frameId = 42L,
+            timestampNs = 583_920_114_000_000L,
+            mode = EnvironmentMode.OUTDOOR,
+            image = FrameImageMeta(480, 640, 90, FrameImageFormat.YUV_420_888),
+            imu = FrameImuSample(pitchDeg = 0.0, rollDeg = 0.0, stepDetected = false, isPlaceholder = true)
+        )
+
+        val json = ContractJsonSerializer.toFramePacketJson(packet)
+        assertTrue(json.contains("\"schema_version\":\"1.0\""))
+        assertTrue(json.contains("\"frame_id\":42"))
+        assertTrue(json.contains("\"timestamp_ns\":583920114000000"))
+        assertTrue(json.contains("\"mode\":\"OUTDOOR\""))
+        assertTrue(json.contains("\"width\":480"))
+        assertTrue(json.contains("\"height\":640"))
+        assertTrue(json.contains("\"rotation_deg\":90"))
+        assertTrue(json.contains("\"format\":\"YUV_420_888\""))
+        assertTrue(json.contains("\"pitch_deg\":0.00"))
+        assertTrue(json.contains("\"roll_deg\":0.00"))
+        assertTrue(json.contains("\"step_detected\":false"))
+    }
+
+    @Test
+    fun spatialObjectPayload_andJson_matchTv4SchemaV1Keys() {
         val obj = DetectedObject(
             classId = 3,
             className = "motorbike",
@@ -34,6 +58,10 @@ class Tv4ContractCompatibilityTest {
         assertEquals("motorbike", payload["class_name"])
         assertTrue(payload.containsKey("bbox"))
         assertTrue(payload.containsKey("depth"))
+
+        val json = ContractJsonSerializer.toSpatialObjectJson(1024L, obj, depth)
+        assertTrue(json.contains("\"schema_version\":\"1.0\""))
+        assertTrue(json.contains("\"d_horiz_m\":2.310"))
     }
 
     @Test

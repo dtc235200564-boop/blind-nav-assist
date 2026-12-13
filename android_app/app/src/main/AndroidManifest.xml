@@ -1,6 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Khai báo ứng dụng Android khung (TV3 - Ngày 1). Không khai báo quyền Camera/Service ngoài phạm vi Ngày 1. -->
+<!-- Khai báo ứng dụng Android (TV3 - Ngày 2 / Thứ 3): bổ sung quyền CAMERA và khóa Portrait cho CameraX 1x.
+     Chưa khai báo Foreground Service hay quyền Audio/Vibrate (thuộc Thứ 4 trở đi). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-feature
+        android:name="android.hardware.camera.any"
+        android:required="true" />
+
+    <uses-permission android:name="android.permission.CAMERA" />
 
     <application
         android:allowBackup="false"
@@ -9,7 +16,8 @@
         android:theme="@style/Theme.BlindNavAssist">
         <activity
             android:name=".ui.MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:screenOrientation="portrait">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

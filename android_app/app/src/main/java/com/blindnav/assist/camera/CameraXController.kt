@@ -1,0 +1,248 @@
+package com.blindnav.assist.camera
+
+import android.content.Context
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CaptureRequest
+import android.util.Log
+import android.util.Range
+import android.util.Size
+import android.view.Surface
+import androidx.annotation.OptIn
+import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.Camera2Interop
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
+import androidx.camera.core.AspectRatio
+import androidx.camera.core.Camera
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageProxy
+import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.AspectRatioStrategy
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.LifecycleOwner
+import com.blindnav.assist.contract.FrameImageFormat
+import com.blindnav.assist.contract.FrameImageMeta
+import com.blindnav.assist.time.AndroidMonotonicClock
+import com.blindnav.assist.time.MonotonicClock
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+
+/** Trạng thái hoạt động của module CameraX. */
+enum class CameraStatus(val label: String) {
+    STOPPED("CHƯA BẬT"),
+    PERMISSION_REQUIRED("CHỜ CẤP QUYỀN CAMERA"),
+    STARTING("ĐANG KHỞI TẠO CAMERAX..."),
+    STREAMING("ĐANG THU HÌNH (30 FPS TARGET, 1x, KEEP_ONLY_LATEST)"),
+    ERROR("LỖI CAMERAX")
+}
+
+/** Thông số giám sát trực tiếp từ CameraX để hiển thị trên màn hình kiểm thử Ngày 2. */
+data class CameraTelemetry(
+    val status: CameraStatus = CameraStatus.STOPPED,
+    val fps: Double = 0.0,
+    val totalFrames: Long = 0L,
+    val width: Int = 0,
+    val height: Int = 0,
+    val rotationDeg: Int = 0,
+    val zoomRatio: Float = 1.0f,
+    val targetFpsRange: String = "[30, 30]",
+    val timestampSource: String = "Chưa đo",
+    val backpressureStrategy: String = "STRATEGY_KEEP_ONLY_LATEST",
+    val errorMessage: String? = null
+)
+
+/**
+ * Bộ điều khiển CameraX `ImageAnalysis` cho TV3 (Ngày 2 / Thứ 3).
+ *
+ * Cấu hình bám sát spec Bước 1:
+ * - Chế độ dọc (Portrait, `Surface.ROTATION_0`).
+ * - Ống kính chính sau (`DEFAULT_BACK_CAMERA`) và khóa tỉ lệ zoom = `1.0f` (1x).
+ * - Tốc độ mục tiêu `30 FPS` qua `Camera2Interop` (`CONTROL_AE_TARGET_FPS_RANGE = [30, 30]`).
+ * - Chiến lược backpressure: `ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST` (luôn bỏ khung cũ, tránh dồn trễ).
+ * - Định dạng đầu ra: `YUV_420_888` khớp `contracts/frame_packet.schema.json`.
+ * - Chuẩn hóa timestamp về `SystemClock.elapsedRealtimeNanos()` và luôn đóng `ImageProxy` trong `finally`.
+ */
+class CameraXController(
+    private val context: Context,
+    private val clock: MonotonicClock = AndroidMonotonicClock(),
+    private val onFrameReady: (FrameImageMeta, Long, CameraTelemetry) -> Unit,
+    private val onStatusChanged: (CameraTelemetry) -> Unit
+) {
+    private val analysisExecutor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "CameraXAnalysisThread")
+    }
+    private val fpsTracker = CameraFpsTracker(windowSize = 30)
+    private val timestampNormalizer = CameraTimestampNormalizer(clock = clock)
+
+    @Volatile
+    private var sensorTimestampIsRealtime: Boolean = false
+
+    @Volatile
+    private var activeZoomRatio: Float = 1.0f
+
+    private var cameraProvider: ProcessCameraProvider? = null
+    private var boundCamera: Camera? = null
+
+    @OptIn(ExperimentalCamera2Interop::class)
+    fun start(lifecycleOwner: LifecycleOwner, previewView: PreviewView) {
+        fpsTracker.reset()
+        timestampNormalizer.reset()
+        onStatusChanged(CameraTelemetry(status = CameraStatus.STARTING))
+
+        val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
+        cameraProviderFuture.addListener(
+            {
+                try {
+                    val provider = cameraProviderFuture.get()
+                    cameraProvider = provider
+
+                    val targetFps = Range(TARGET_FPS, TARGET_FPS)
+                    val resolutionSelector = ResolutionSelector.Builder()
+                        .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+                        .setResolutionStrategy(
+                            ResolutionStrategy(
+                                TARGET_PORTRAIT_SIZE,
+                                ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
+                            )
+                        )
+                        .build()
+
+                    val previewBuilder = Preview.Builder()
+                        .setTargetRotation(Surface.ROTATION_0)
+                        .setResolutionSelector(resolutionSelector)
+                    Camera2Interop.Extender(previewBuilder)
+                        .setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, targetFps)
+                    val preview = previewBuilder.build().also {
+                        it.surfaceProvider = previewView.surfaceProvider
+                    }
+
+                    val analysisBuilder = ImageAnalysis.Builder()
+                        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                        .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888)
+                        .setTargetRotation(Surface.ROTATION_0)
+                        .setResolutionSelector(resolutionSelector)
+                    Camera2Interop.Extender(analysisBuilder)
+                        .setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, targetFps)
+                    val imageAnalysis = analysisBuilder.build()
+
+                    imageAnalysis.setAnalyzer(analysisExecutor) { imageProxy ->
+                        handleImageProxy(imageProxy)
+                    }
+
+                    val cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
+                    provider.unbindAll()
+                    val camera = provider.bindToLifecycle(
+                        lifecycleOwner,
+                        cameraSelector,
+                        preview,
+                        imageAnalysis
+                    )
+                    boundCamera = camera
+
+                    // Khóa đúng ống kính chính 1x theo quy chuẩn hiệu chuẩn khoảng cách.
+                    camera.cameraControl.setZoomRatio(1.0f)
+                    activeZoomRatio = camera.cameraInfo.zoomState.value?.zoomRatio ?: 1.0f
+
+                    val c2Info = Camera2CameraInfo.from(camera.cameraInfo)
+                    val tsSource = c2Info.getCameraCharacteristic(
+                        CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE
+                    )
+                    sensorTimestampIsRealtime =
+                        tsSource == CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME
+
+                    Log.d(
+                        TAG,
+                        "CameraX bound: lens=DEFAULT_BACK_1X, zoom=$activeZoomRatio, " +
+                            "targetFps=$targetFps, sensorRealtime=$sensorTimestampIsRealtime"
+                    )
+
+                    onStatusChanged(
+                        CameraTelemetry(
+                            status = CameraStatus.STREAMING,
+                            zoomRatio = activeZoomRatio,
+                            targetFpsRange = "[30, 30]",
+                            timestampSource = if (sensorTimestampIsRealtime) {
+                                NormalizedTimestampSource.SENSOR_REALTIME.label
+                            } else {
+                                NormalizedTimestampSource.FALLBACK_SYSTEM_ELAPSED.label
+                            }
+                        )
+                    )
+                } catch (ex: Exception) {
+                    Log.e(TAG, "Không thể khởi chạy CameraX", ex)
+                    onStatusChanged(
+                        CameraTelemetry(
+                            status = CameraStatus.ERROR,
+                            errorMessage = ex.message ?: ex.javaClass.simpleName
+                        )
+                    )
+                }
+            },
+            ContextCompat.getMainExecutor(context)
+        )
+    }
+
+    private fun handleImageProxy(imageProxy: ImageProxy) {
+        try {
+            val normalized = timestampNormalizer.normalize(
+                sensorTimestampNs = imageProxy.imageInfo.timestamp,
+                sensorTimestampSourceIsRealtime = sensorTimestampIsRealtime
+            )
+            val fps = fpsTracker.onFrame(normalized.timestampNs)
+
+            val safeRotation = when (imageProxy.imageInfo.rotationDegrees) {
+                0, 90, 180, 270 -> imageProxy.imageInfo.rotationDegrees
+                else -> 0
+            }
+
+            val meta = FrameImageMeta(
+                width = imageProxy.width,
+                height = imageProxy.height,
+                rotationDeg = safeRotation,
+                format = FrameImageFormat.YUV_420_888
+            )
+
+            val telemetry = CameraTelemetry(
+                status = CameraStatus.STREAMING,
+                fps = fps,
+                totalFrames = fpsTracker.totalFrames(),
+                width = meta.width,
+                height = meta.height,
+                rotationDeg = meta.rotationDeg,
+                zoomRatio = activeZoomRatio,
+                targetFpsRange = "[30, 30]",
+                timestampSource = normalized.source.label
+            )
+
+            onFrameReady(meta, normalized.timestampNs, telemetry)
+        } finally {
+            // Bắt buộc đóng ImageProxy ngay sau khi xử lý để KEEP_ONLY_LATEST không bị nghẽn luồng.
+            imageProxy.close()
+        }
+    }
+
+    fun stop() {
+        try {
+            cameraProvider?.unbindAll()
+        } catch (ex: Exception) {
+            Log.w(TAG, "Lỗi khi unbind CameraX: ${ex.message}")
+        }
+        boundCamera = null
+        onStatusChanged(CameraTelemetry(status = CameraStatus.STOPPED))
+    }
+
+    fun release() {
+        stop()
+        analysisExecutor.shutdown()
+    }
+
+    companion object {
+        private const val TAG = "BlindNavCameraX"
+        private const val TARGET_FPS = 30
+        private val TARGET_PORTRAIT_SIZE = Size(480, 640)
+    }
+}

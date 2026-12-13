@@ -2,46 +2,37 @@
 
 Project Android Native (Kotlin, Gradle Wrapper) cho Hệ thống Hỗ trợ Di chuyển Thông minh dành cho Người Khiếm thị.
 
-> **Trạng thái hiện tại: Ngày 1 – Tuần 1 (App khung + Mock Detector + Mock Depth).**
-> Ứng dụng hiện chỉ chạy dữ liệu **MOCK**, chưa tích hợp CameraX, cảm biến, model ML thật hay Core Engine của TV4, và **không được sử dụng để hỗ trợ di chuyển thực tế**.
+> **Trạng thái hiện tại: Ngày 2 – Thứ 3, Tuần 1 (App khung + Contracts v1.0 end-to-end + CameraX Portrait 30 FPS 1x `KEEP_ONLY_LATEST`).**
+> Dữ liệu nhận diện vật thể & đo khoảng cách hiện vẫn là **MOCK** (chưa chạy model ML thật, chưa có Foreground Service / IMU thật / Onboarding / Core Engine) và **không được sử dụng để hỗ trợ di chuyển thực tế**.
 
-## Ghi chú cấu trúc mã nguồn (Ngày 1)
+## Ghi chú cấu trúc mã nguồn (Cập nhật Ngày 2 / Thứ 3)
 
 ### Cấu hình Gradle & Project
-- `settings.gradle.kts`: Khai báo tên project `BlindNavAssist` và module `:app`.
-- `build.gradle.kts`: Cấu hình plugin Gradle gốc.
-- `gradle/libs.versions.toml`: Danh mục phiên bản phụ thuộc (AGP `9.4.1`, AndroidX Core/AppCompat/Material/Activity/ConstraintLayout, JUnit 4).
-- `gradle.properties`: Tùy chọn JVM, AndroidX, `nonTransitiveRClass`.
-- `gradlew`, `gradlew.bat`, `gradle/wrapper/*`: Gradle Wrapper chính thức (`Gradle 9.6.0`).
-- `app/build.gradle.kts`: Cấu hình module `:app` (`compileSdk = 37`, `buildToolsVersion = "36.0.0"`, `minSdk = 26`, `targetSdk = 36`, ViewBinding, Java/Kotlin 17).
-- `app/proguard-rules.pro`: Cấu hình ProGuard/R8 mặc định.
-- `local.properties`: Đường dẫn Android SDK cục bộ (được `.gitignore` bỏ qua, **không commit**).
+- `settings.gradle.kts`, `build.gradle.kts`, `gradle.properties`, `gradlew`, `gradlew.bat`, `gradle/wrapper/*`: Gradle Wrapper `9.6.0`.
+- `gradle/libs.versions.toml`: AGP `9.4.1`, AndroidX Core/AppCompat/Material/Activity/ConstraintLayout, **CameraX `1.4.2`** (`camera-core`, `camera-camera2`, `camera-lifecycle`, `camera-view`), JUnit `4.13.2`.
+- `app/build.gradle.kts`: `compileSdk = 37`, `buildToolsVersion = "36.0.0"`, `minSdk = 26`, `targetSdk = 36`, ViewBinding, Java/Kotlin 17, `versionName = "0.2.0-day2-camerax"`.
+- `local.properties`: Đường dẫn SDK cục bộ (`.gitignore` bỏ qua, không commit).
 
 ### Mã nguồn Kotlin (`app/src/main/java/com/blindnav/assist/`)
-- `time/MonotonicClock.kt`: Interface đồng hồ đơn điệu và `AndroidMonotonicClock` dùng `SystemClock.elapsedRealtimeNanos()`.
-- `contract/StagingContracts.kt`: 4 kiểu dữ liệu staging tạm thời phía Android (`DetectionFrame`, `DepthResult`, `Alert`, `Mode`), thống nhất đơn vị mét và `timestampNs` (không thay thế `contracts/` của TV4).
-- `contract/Tv4ContractCompatibility.kt`: Adapter chuẩn bị ánh xạ tương thích với `contracts/` v1.0 của TV4 (`FramePacket`, `SpatialObject`, `HazardAlert`).
-- `mock/detector/ObjectDetector.kt`: Interface bộ nhận diện vật thể để thay bằng YOLO thật ở các ngày sau.
-- `mock/detector/MockObjectDetector.kt`: Bộ nhận diện giả lập 6 lớp COCO (`person`, `bicycle`, `car`, `motorbike`, `chair`, `table`), hỗ trợ đổi kịch bản kiểm thử.
-- `mock/depth/DepthEstimator.kt`: Interface bộ đo khoảng cách để thay bằng mô hình Depth thật ở các ngày sau.
-- `mock/depth/MockDepthEstimator.kt`: Bộ ước lượng khoảng cách giả lập theo đơn vị mét, gắn nhãn `MOCK_DEPTH_NOT_REAL`, hỗ trợ đổi cấu hình kiểm thử và bảo toàn `frameId`/`timestampNs`.
-- `pipeline/MockPipelineSnapshot.kt`: Model kết quả 1 chu kỳ khung hình giả lập và trạng thái vòng đời `PipelineRunState`.
-- `pipeline/MockPipelineCoordinator.kt`: Điều phối `MockObjectDetector` + `MockDepthEstimator`, đảm bảo nhất quán `frameId` & `timestampNs` và ghi Logcat.
-- `ui/MainUiState.kt`: State model tách biệt khỏi Activity.
-- `ui/MainUiFormatter.kt`: Định dạng dữ liệu giả lập thành chuỗi hiển thị cho màn hình kiểm thử.
-- `ui/MainActivity.kt`: Màn hình kiểm thử tối giản hiển thị cảnh báo MOCK, trạng thái hệ thống, vật thể và khoảng cách giả lập.
-
-### Tài nguyên & Manifest (`app/src/main/`)
-- `AndroidManifest.xml`: Khai báo `MainActivity` (chưa thêm quyền Camera/Service ngoài phạm vi Ngày 1).
-- `res/layout/activity_main.xml`: Bố cục giao diện kiểm thử tối giản + banner cảnh báo MOCK.
-- `res/values/strings.xml`, `colors.xml`, `themes.xml`: Chuỗi tiếng Việt, bảng màu tương phản cao, theme Material3.
+- `time/MonotonicClock.kt`: Đồng hồ đơn điệu `SystemClock.elapsedRealtimeNanos()` dùng chung toàn pipeline.
+- `camera/CameraFpsTracker.kt`: Đo FPS cửa sổ trượt 30 khung và đếm lỗi timestamp không đơn điệu.
+- `camera/CameraTimestampNormalizer.kt`: Chuẩn hóa timestamp Camera2 (`SENSOR_REALTIME` vs fallback `SystemClock.elapsedRealtimeNanos()`) đảm bảo tăng đơn điệu.
+- `camera/CameraXController.kt`: Cấu hình CameraX `Preview` + `ImageAnalysis` dọc (Portrait), ống kính chính sau **1x** (`zoomRatio = 1.0f`), target **30 FPS** (`CONTROL_AE_TARGET_FPS_RANGE = [30, 30]`), `STRATEGY_KEEP_ONLY_LATEST`, định dạng `YUV_420_888`, chạy trên luồng nền riêng và đóng `ImageProxy` trong `finally`.
+- `contract/StagingContracts.kt`: 4 kiểu dữ liệu staging phía Android (`DetectionFrame`, `DepthResult`, `Alert`, `Mode`).
+- `contract/Tv4ContractCompatibility.kt`: Adapter ánh xạ tương thích `contracts/` v1.0 của TV4.
+- `contract/Tv4ContractModels.kt`: Model Kotlin + `ContractJsonSerializer` xuất JSON hợp lệ theo `contracts/frame_packet.schema.json` và `contracts/spatial_object.schema.json` v1.0.
+- `mock/detector/{ObjectDetector.kt, MockObjectDetector.kt}`: Interface + Mock Detector 6 lớp COCO.
+- `mock/depth/{DepthEstimator.kt, MockDepthEstimator.kt}`: Interface + Mock Depth theo mét (gắn nhãn `MOCK_DEPTH_NOT_REAL`).
+- `pipeline/{MockPipelineSnapshot.kt, MockPipelineCoordinator.kt}`: Điều phối end-to-end (hỗ trợ cả `processCameraFrame` từ CameraX lẫn `stepFrame` offline), đo dấu mốc `elapsedRealtimeNanos` từng bước (`tCam -> tContract -> tDet -> tDepth -> tEnd`) và ghi Logcat `[E2E_STEPS]`.
+- `ui/{MainUiState.kt, MainUiFormatter.kt, MainActivity.kt}`: Giao diện kiểm thử có `PreviewView` Portrait, xin quyền `CAMERA`, hiển thị FPS CameraX, thông số 1x, mốc thời gian từng bước và kết quả Mock Detector / Mock Depth.
 
 ### Unit Test (`app/src/test/java/com/blindnav/assist/`)
-- `mock/MockDetectorAndDepthTest.kt`: Kiểm tra 6 lớp giả lập, bbox/confidence/trackId, cờ `isMock`, đơn vị mét và đổi cấu hình Depth.
-- `pipeline/MockPipelineCoordinatorTest.kt`: Kiểm tra `frameId` tăng đều, `timestampNs` đơn điệu khớp giữa Detector và Depth, và đầu ra log.
-- `contract/Tv4ContractCompatibilityTest.kt`: Kiểm tra adapter tương thích khóa & enum với `contracts/` v1.0 của TV4.
+- `camera/CameraHelpersTest.kt`: Kiểm tra tính toán 30 FPS và chuẩn hóa timestamp đơn điệu.
+- `mock/MockDetectorAndDepthTest.kt`: Kiểm tra Mock Detector & Mock Depth.
+- `pipeline/MockPipelineCoordinatorTest.kt`: Kiểm tra luồng offline + luồng CameraX, thứ tự mốc `elapsedRealtimeNanos` từng bước và log `[E2E_STEPS]`.
+- `contract/Tv4ContractCompatibilityTest.kt`: Kiểm tra JSON `FramePacket` / `SpatialObject` & enum `HazardAlert` khớp `contracts/` v1.0.
 
-## Lệnh build và kiểm thử (Windows PowerShell)
+## Lệnh build và kiểm thử
 
 ```powershell
 cd android_app

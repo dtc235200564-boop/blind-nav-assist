@@ -1,5 +1,8 @@
 package com.blindnav.assist.ui
 
+import com.blindnav.assist.camera.CameraStatus
+import com.blindnav.assist.camera.CameraTelemetry
+import com.blindnav.assist.contract.EnvironmentMode
 import com.blindnav.assist.contract.Mode
 import com.blindnav.assist.contract.Tv4ContractCompatibility
 import com.blindnav.assist.mock.depth.MockDepthProfile
@@ -9,51 +12,106 @@ import com.blindnav.assist.pipeline.PipelineRunState
 import java.util.Locale
 
 /**
- * Bộ chuyển đổi dữ liệu từ [MockPipelineSnapshot] sang chuỗi hiển thị cho [MainUiState].
- * Tách logic định dạng ra khỏi [MainActivity] để giữ Activity gọn và dễ bảo trì.
+ * Bộ chuyển đổi dữ liệu từ [CameraTelemetry] + [MockPipelineSnapshot] sang [MainUiState].
+ * Tách logic định dạng khỏi [MainActivity] để giữ Activity sạch và dễ bảo trì.
  */
 object MainUiFormatter {
 
     fun format(
         runState: PipelineRunState,
         mode: Mode,
+        environmentMode: EnvironmentMode,
+        cameraTelemetry: CameraTelemetry,
         detectorName: String,
         depthName: String,
         detectionScenario: MockDetectionScenario,
         depthProfile: MockDepthProfile,
         snapshot: MockPipelineSnapshot?
     ): MainUiState {
-        val toggleLabel = if (runState == PipelineRunState.RUNNING) {
-            "Tạm dừng giả lập"
+        val toggleCameraLabel = if (cameraTelemetry.status == CameraStatus.STREAMING ||
+            cameraTelemetry.status == CameraStatus.STARTING
+        ) {
+            "Dừng CameraX"
         } else {
-            "Chạy giả lập liên tục"
+            "Bật CameraX 1x"
+        }
+
+        val toggleOfflineLabel = if (runState == PipelineRunState.RUNNING) {
+            "Dừng Mock Offline"
+        } else {
+            "Chạy Mock Offline"
+        }
+
+        val cameraText = buildString {
+            append("Trạng thái: ${cameraTelemetry.status.label}\n")
+            append(
+                String.format(
+                    Locale.US,
+                    "FPS thực tế: %.1f FPS (target %s) | Tổng khung: %d\n",
+                    cameraTelemetry.fps,
+                    cameraTelemetry.targetFpsRange,
+                    cameraTelemetry.totalFrames
+                )
+            )
+            append(
+                String.format(
+                    Locale.US,
+                    "Ảnh: %dx%d rot=%d° (YUV_420_888) | Ống kính: 1x (zoom=%.2f)\n",
+                    cameraTelemetry.width,
+                    cameraTelemetry.height,
+                    cameraTelemetry.rotationDeg,
+                    cameraTelemetry.zoomRatio
+                )
+            )
+            append("Backpressure: ${cameraTelemetry.backpressureStrategy}\n")
+            append("Nguồn đồng hồ: ${cameraTelemetry.timestampSource}")
+            if (!cameraTelemetry.errorMessage.isNullOrBlank()) {
+                append("\nChi tiết lỗi: ${cameraTelemetry.errorMessage}")
+            }
         }
 
         val detectorStatus = "READY [MOCK] • $detectorName\nKịch bản: ${detectionScenario.displayName}"
         val depthStatus = "READY [MOCK] • $depthName\nCấu hình: ${depthProfile.displayName}"
         val contractsStatus = buildString {
-            append("Mode staging: ${mode.name}\n")
-            append("Sẵn sàng 4 contracts: DetectionFrame, DepthResult, Alert, Mode\n")
-            append("Tương thích contracts/ TV4 v${Tv4ContractCompatibility.TV4_SCHEMA_VERSION} (Alert chờ Core Engine TV4)")
+            append("Contract FramePacket.mode: ${environmentMode.name} (staging Mode: ${mode.name})\n")
+            append("Đã nối contracts/ TV4 v${Tv4ContractCompatibility.TV4_SCHEMA_VERSION}: FramePacket + SpatialObject + HazardAlert\n")
+            append("IMU: placeholder (0°, 0°) — chờ tích hợp cảm biến IMU thật ở Thứ 5")
         }
 
         if (snapshot == null) {
             return MainUiState(
                 appStatusText = runState.label,
+                cameraStatusText = cameraText,
                 detectorStatusText = detectorStatus,
                 depthStatusText = depthStatus,
                 modeAndContractsText = contractsStatus,
-                frameIdText = "Chưa có khung hình (nhấn 'Chạy 1 Frame' hoặc 'Chạy giả lập liên tục')",
+                frameIdText = "Chưa có khung hình (bật CameraX 1x hoặc nhấn 'Chạy 1 Frame')",
                 timestampNsText = "Nguồn đồng hồ: SystemClock.elapsedRealtimeNanos()",
+                stepTimingText = "Chưa đo thời gian từng bước",
                 syncStatusText = "Chưa kiểm tra",
                 detectedObjectsText = "Chưa có dữ liệu vật thể giả lập.",
                 mockDepthText = "[MOCK] Chưa có dữ liệu khoảng cách giả lập.",
-                toggleRunButtonText = toggleLabel
+                toggleCameraButtonText = toggleCameraLabel,
+                toggleOfflineMockButtonText = toggleOfflineLabel
             )
         }
 
         val detFrame = snapshot.detectionFrame
         val depthResult = snapshot.depthResult
+        val steps = snapshot.stepTimestampsNs
+
+        val stepTiming = String.format(
+            Locale.US,
+            "tCam=%d\ntContract=%d (+%.3f ms)\ntDet=%d (+%.3f ms)\ntDepth=%d (+%.3f ms)\nTổng xử lý mock: %.3f ms",
+            steps.tFrameCapturedNs,
+            steps.tContractBuiltNs,
+            ((steps.tContractBuiltNs - steps.tFrameCapturedNs).coerceAtLeast(0L)) / 1_000_000.0,
+            steps.tDetectionDoneNs,
+            ((steps.tDetectionDoneNs - steps.tContractBuiltNs).coerceAtLeast(0L)) / 1_000_000.0,
+            steps.tDepthDoneNs,
+            ((steps.tDepthDoneNs - steps.tDetectionDoneNs).coerceAtLeast(0L)) / 1_000_000.0,
+            steps.processingDurationMs
+        )
 
         val objectsFormatted = if (detFrame.objects.isEmpty()) {
             "[MOCK] Không có vật thể nào trong khung hình hiện tại (0 vật thể)."
@@ -105,23 +163,38 @@ object MainUiFormatter {
             }
         }
 
-        val syncText = if (snapshot.frameAndTimestampSynced) {
-            "KHỚP (DetectionFrame & DepthResult dùng chung frameId=${detFrame.frameId} và timestampNs)"
-        } else {
-            "LỆCH ĐỒNG BỘ — CẦN KIỂM TRA"
+        val syncText = buildString {
+            append(
+                if (snapshot.frameAndTimestampSynced) {
+                    "Đồng bộ frameId/timestampNs: KHỚP (FramePacket = DetectionFrame = DepthResult)"
+                } else {
+                    "Đồng bộ frameId/timestampNs: LỆCH — CẦN KIỂM TRA"
+                }
+            )
+            append("\n")
+            append(
+                if (snapshot.timestampMonotonic) {
+                    "Đơn điệu elapsedRealtimeNanos: TĂNG ĐỀU (OK)"
+                } else {
+                    "Đơn điệu elapsedRealtimeNanos: CẢNH BÁO KHÔNG TĂNG ĐỀU"
+                }
+            )
         }
 
         return MainUiState(
-            appStatusText = runState.label,
+            appStatusText = "${runState.label} • Nguồn: ${snapshot.sourceType.label}",
+            cameraStatusText = cameraText,
             detectorStatusText = detectorStatus,
             depthStatusText = depthStatus,
             modeAndContractsText = contractsStatus,
-            frameIdText = "Frame ID: ${detFrame.frameId}",
+            frameIdText = "Frame ID: ${detFrame.frameId} (Ảnh: ${snapshot.framePacket.image.width}x${snapshot.framePacket.image.height}, rot=${snapshot.framePacket.image.rotationDeg}°)",
             timestampNsText = "Timestamp (elapsedRealtimeNanos): ${detFrame.timestampNs} ns",
+            stepTimingText = stepTiming,
             syncStatusText = syncText,
             detectedObjectsText = objectsFormatted,
             mockDepthText = depthFormatted,
-            toggleRunButtonText = toggleLabel
+            toggleCameraButtonText = toggleCameraLabel,
+            toggleOfflineMockButtonText = toggleOfflineLabel
         )
     }
 }

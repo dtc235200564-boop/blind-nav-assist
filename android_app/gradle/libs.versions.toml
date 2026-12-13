@@ -1,5 +1,5 @@
-# Danh mục phiên bản phụ thuộc cho ứng dụng Android (Ngày 1 - TV3)
-# Chỉ khai báo các thư viện tối thiểu phục vụ app khung Kotlin và kiểm thử đơn vị.
+# Danh mục phiên bản phụ thuộc cho ứng dụng Android (TV3 - Tuần 1)
+# Ngày 1: App khung + Mock; Ngày 2 (Thứ 3): bổ sung CameraX Portrait 30 FPS 1x KEEP_ONLY_LATEST.
 
 [versions]
 agp = "9.4.1"
@@ -8,6 +8,7 @@ appcompat = "1.8.0"
 material = "1.14.0"
 activity = "1.13.0"
 constraintlayout = "2.2.2"
+camerax = "1.4.2"
 junit = "4.13.2"
 
 [libraries]
@@ -16,6 +17,10 @@ androidx-appcompat = { group = "androidx.appcompat", name = "appcompat", version
 material = { group = "com.google.android.material", name = "material", version.ref = "material" }
 androidx-activity = { group = "androidx.activity", name = "activity", version.ref = "activity" }
 androidx-constraintlayout = { group = "androidx.constraintlayout", name = "constraintlayout", version.ref = "constraintlayout" }
+androidx-camera-core = { group = "androidx.camera", name = "camera-core", version.ref = "camerax" }
+androidx-camera-camera2 = { group = "androidx.camera", name = "camera-camera2", version.ref = "camerax" }
+androidx-camera-lifecycle = { group = "androidx.camera", name = "camera-lifecycle", version.ref = "camerax" }
+androidx-camera-view = { group = "androidx.camera", name = "camera-view", version.ref = "camerax" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 
 [plugins]
