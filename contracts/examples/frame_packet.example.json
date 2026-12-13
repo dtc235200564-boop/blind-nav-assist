@@ -2,7 +2,7 @@
   "schema_version": "1.0",
   "frame_id": 1024,
   "timestamp_ns": 583920114000000,
-  "mode": "OUTDOOR",
+  "mode": "NORMAL",
   "image": { "width": 480, "height": 640, "rotation_deg": 90, "format": "YUV_420_888" },
   "imu": { "pitch_deg": 10.4, "roll_deg": -1.2, "step_detected": true },
   "quality": { "brightness": 112.5, "blur_score": 245.0, "passed": true, "reject_reason": null },

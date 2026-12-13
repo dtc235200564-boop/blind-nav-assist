@@ -12,8 +12,8 @@
     "timestamp_ns": { "type": "integer", "minimum": 0, "description": "SystemClock.elapsedRealtimeNanos() lúc chụp (đồng hồ monotonic, KHÔNG dùng giờ hệ thống)." },
     "mode": {
       "type": "string",
-      "enum": ["INDOOR", "OUTDOOR", "OUTDOOR_BUSY"],
-      "description": "Chế độ cho ModeAwareWatchdog: T_STALE lần lượt 450 / 600 / 750 ms. Cần chốt lại tên & ánh xạ với cả nhóm."
+      "enum": ["NORMAL", "MODERATE", "SEVERE"],
+      "description": "Chế độ theo nhiệt (tài liệu Pipeline): Ring Buffer 12/16/20, T_STALE 450/600/750 ms."
     },
     "image": {
       "type": "object",
