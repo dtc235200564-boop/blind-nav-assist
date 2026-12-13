@@ -2,14 +2,16 @@ package com.blindnav.assist.service
 
 import androidx.camera.view.PreviewView
 import com.blindnav.assist.camera.CameraTelemetry
+import com.blindnav.assist.contract.FrameImuSample
 import com.blindnav.assist.mock.depth.MockDepthEstimator
 import com.blindnav.assist.mock.detector.MockObjectDetector
 import com.blindnav.assist.pipeline.MockPipelineCoordinator
+import com.blindnav.assist.sensor.ImuTelemetry
 import com.blindnav.assist.time.AndroidMonotonicClock
 import java.lang.ref.WeakReference
 
 /**
- * Trạng thái hoạt động của [CameraForegroundService] giúp xác minh camera vẫn thu khung hình
+ * Trạng thái hoạt động của [CameraForegroundService] giúp xác minh camera & IMU vẫn hoạt động
  * đều đặn ngay cả khi app chuyển xuống nền (túi đeo ngực / tắt màn hình).
  */
 data class ForegroundServiceStatus(
@@ -24,9 +26,7 @@ data class ForegroundServiceStatus(
 
 /**
  * Phiên dùng chung trong tiến trình ứng dụng để [CameraForegroundService] và [com.blindnav.assist.ui.MainActivity]
- * chia sẻ cùng 1 bộ `MockPipelineCoordinator`, `CameraTelemetry` và `ForegroundServiceStatus`.
- *
- * Giúp Activity có thể đóng/ẩn xuống nền mà không cắt đứt vòng đời của CameraX trong Foreground Service.
+ * chia sẻ cùng 1 bộ `MockPipelineCoordinator`, `CameraTelemetry`, `ImuTelemetry` và `ForegroundServiceStatus`.
  */
 object AppPipelineSession {
 
@@ -41,6 +41,10 @@ object AppPipelineSession {
 
     @Volatile
     var latestCameraTelemetry: CameraTelemetry = CameraTelemetry()
+        private set
+
+    @Volatile
+    var latestImuTelemetry: ImuTelemetry = ImuTelemetry()
         private set
 
     @Volatile
@@ -77,6 +81,20 @@ object AppPipelineSession {
 
     fun updateCameraTelemetry(telemetry: CameraTelemetry) {
         latestCameraTelemetry = telemetry
+        notifyUi()
+    }
+
+    /** Cập nhật dữ liệu IMU thật (đã qua Gait LPF) và đẩy thẳng vào `FramePacket.imu`. */
+    fun updateImuTelemetry(telemetry: ImuTelemetry) {
+        latestImuTelemetry = telemetry
+        pipelineCoordinator.updateImuSample(
+            FrameImuSample(
+                pitchDeg = telemetry.filteredPitchDeg,
+                rollDeg = telemetry.filteredRollDeg,
+                stepDetected = false,
+                isPlaceholder = !telemetry.active || telemetry.sampleCount == 0L
+            )
+        )
         notifyUi()
     }
 

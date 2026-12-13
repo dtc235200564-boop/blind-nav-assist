@@ -14,27 +14,33 @@ import com.blindnav.assist.benchmark.NpuSpikeRunReport
 import com.blindnav.assist.camera.CameraStatus
 import com.blindnav.assist.camera.CameraTelemetry
 import com.blindnav.assist.databinding.ActivityMainBinding
+import com.blindnav.assist.ml.YoloBenchmarkReport
+import com.blindnav.assist.ml.YoloBenchmarkRunner
 import com.blindnav.assist.pipeline.PipelineRunState
+import com.blindnav.assist.sensor.ImuSensorController
 import com.blindnav.assist.service.AppPipelineSession
 import com.blindnav.assist.service.CameraForegroundService
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 /**
- * Màn hình kiểm thử tối giản của ứng dụng khung Android (TV3 - Ngày 3 / Thứ 4).
+ * Màn hình kiểm thử của ứng dụng khung Android (TV3 - Ngày 4 / Thứ 5).
  *
- * Nguyên tắc kiến trúc:
- * - Luồng CameraX được gắn vào [CameraForegroundService] thông qua [AppPipelineSession].
- *   Khi `MainActivity` vào `onStop()` (thu nhỏ app / bỏ điện thoại vào túi đeo), Activity chỉ tháo
- *   `PreviewView` còn Foreground Service vẫn tiếp tục thu khung hình CameraX ở nền.
- * - Tích hợp nút chạy **LiteRT NPU Spike (Gate 1)** trên luồng nền riêng, không chặn UI.
+ * Bổ sung Ngày 4:
+ * - Đọc IMU (`pitch`, `roll`) + lọc nhịp bước (Gait LPF 1.5 Hz) chạy cả trong `CameraForegroundService`
+ *   lẫn fallback ngay trên UI nếu chưa bật FGS.
+ * - Nút chạy benchmark so sánh FPS `yolo26n_coco_416_fp32.tflite` vs `yolo26n_coco_512_fp32.tflite`
+ *   (NCHW `[1,3,H,W]` + Output `[1,84,N]` + NMS 6 lớp COCO).
  */
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
     private lateinit var npuSpikeRunner: LiteRtNpuSpikeRunner
+    private lateinit var yoloBenchmarkRunner: YoloBenchmarkRunner
+    private var uiFallbackImuController: ImuSensorController? = null
+
     private val benchmarkExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "NpuSpikeBenchmarkThread")
+        Thread(r, "LiteRtBenchmarkThread")
     }
 
     @Volatile
@@ -42,6 +48,12 @@ class MainActivity : AppCompatActivity() {
 
     @Volatile
     private var lastNpuSpikeReport: NpuSpikeRunReport? = null
+
+    @Volatile
+    private var yoloBenchRunning: Boolean = false
+
+    @Volatile
+    private var lastYoloBenchReport: YoloBenchmarkReport? = null
 
     @Volatile
     private var lastUiRenderNs: Long = 0L
@@ -67,9 +79,10 @@ class MainActivity : AppCompatActivity() {
             AppPipelineSession.updateCameraTelemetry(
                 CameraTelemetry(
                     status = CameraStatus.PERMISSION_REQUIRED,
-                    errorMessage = "Chưa có quyền CAMERA — không thể bật CameraForegroundService."
+                    errorMessage = "Chưa có quyền CAMERA — có thể vẫn xem IMU thật và chạy Mock Offline."
                 )
             )
+            ensureFallbackImuActive()
             renderState()
         }
     }
@@ -83,10 +96,13 @@ class MainActivity : AppCompatActivity() {
             context = applicationContext,
             clock = AppPipelineSession.clock
         )
+        yoloBenchmarkRunner = YoloBenchmarkRunner(
+            context = applicationContext,
+            clock = AppPipelineSession.clock
+        )
 
         setupControls()
 
-        // Đảm bảo luôn có ít nhất 1 khung hình mẫu khi khởi chạy lần đầu.
         if (AppPipelineSession.pipelineCoordinator.getLatestSnapshot() == null) {
             AppPipelineSession.pipelineCoordinator.stepFrame()
         }
@@ -97,6 +113,7 @@ class MainActivity : AppCompatActivity() {
                 startForegroundCameraSession()
             }
         } else {
+            ensureFallbackImuActive()
             requestRequiredPermissions()
         }
     }
@@ -107,6 +124,9 @@ class MainActivity : AppCompatActivity() {
             scheduleThrottledUiRender()
         }
         AppPipelineSession.attachPreview(binding.previewView)
+        if (!AppPipelineSession.fgsStatus.isRunning) {
+            ensureFallbackImuActive()
+        }
         renderState()
     }
 
@@ -114,12 +134,14 @@ class MainActivity : AppCompatActivity() {
         super.onStop()
         AppPipelineSession.setUiListener(null)
         stopOfflineLoop()
-        // Chỉ tháo PreviewView — GIỮ NGUYÊN CameraForegroundService chạy nền để kiểm thử chế độ trong túi đeo.
+        stopFallbackImu()
+        // Tháo PreviewView nhưng GIỮ NGUYÊN CameraForegroundService + IMU chạy nền trong túi đeo.
         AppPipelineSession.detachPreview()
     }
 
     override fun onDestroy() {
         super.onDestroy()
+        stopFallbackImu()
         mainHandler.removeCallbacksAndMessages(null)
         benchmarkExecutor.shutdown()
     }
@@ -128,12 +150,17 @@ class MainActivity : AppCompatActivity() {
         binding.btnToggleCamera.setOnClickListener {
             if (AppPipelineSession.fgsStatus.isRunning) {
                 CameraForegroundService.stop(this)
+                ensureFallbackImuActive()
                 renderState()
             } else if (hasCameraPermission()) {
                 startForegroundCameraSession()
             } else {
                 requestRequiredPermissions()
             }
+        }
+
+        binding.btnRunYoloBench.setOnClickListener {
+            triggerYoloBenchmark()
         }
 
         binding.btnRunNpuSpike.setOnClickListener {
@@ -147,6 +174,7 @@ class MainActivity : AppCompatActivity() {
                 if (AppPipelineSession.fgsStatus.isRunning) {
                     CameraForegroundService.stop(this)
                 }
+                ensureFallbackImuActive()
                 startOfflineLoop()
             }
             renderState()
@@ -182,8 +210,21 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun triggerYoloBenchmark() {
+        if (yoloBenchRunning || npuSpikeRunning) return
+        yoloBenchRunning = true
+        renderState()
+
+        benchmarkExecutor.execute {
+            val report = yoloBenchmarkRunner.runAllYoloBenchmarks()
+            lastYoloBenchReport = report
+            yoloBenchRunning = false
+            mainHandler.post { renderState() }
+        }
+    }
+
     private fun triggerNpuSpikeBenchmark() {
-        if (npuSpikeRunning) return
+        if (npuSpikeRunning || yoloBenchRunning) return
         npuSpikeRunning = true
         renderState()
 
@@ -193,6 +234,22 @@ class MainActivity : AppCompatActivity() {
             npuSpikeRunning = false
             mainHandler.post { renderState() }
         }
+    }
+
+    private fun ensureFallbackImuActive() {
+        if (AppPipelineSession.fgsStatus.isRunning) return
+        if (uiFallbackImuController == null) {
+            uiFallbackImuController = ImuSensorController(
+                context = applicationContext,
+                clock = AppPipelineSession.clock,
+                onImuUpdated = { imu -> AppPipelineSession.updateImuTelemetry(imu) }
+            )
+        }
+        uiFallbackImuController?.start()
+    }
+
+    private fun stopFallbackImu() {
+        uiFallbackImuController?.stop()
     }
 
     private fun hasCameraPermission(): Boolean {
@@ -218,6 +275,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun startForegroundCameraSession() {
         stopOfflineLoop()
+        stopFallbackImu()
         AppPipelineSession.attachPreview(binding.previewView)
         CameraForegroundService.start(this)
         renderState()
@@ -249,6 +307,9 @@ class MainActivity : AppCompatActivity() {
             runState = AppPipelineSession.pipelineCoordinator.getRunState(),
             mode = AppPipelineSession.pipelineCoordinator.getMode(),
             environmentMode = AppPipelineSession.pipelineCoordinator.getEnvironmentMode(),
+            imuTelemetry = AppPipelineSession.latestImuTelemetry,
+            yoloBenchRunning = yoloBenchRunning,
+            yoloBenchReport = lastYoloBenchReport,
             fgsStatus = AppPipelineSession.fgsStatus,
             cameraTelemetry = AppPipelineSession.latestCameraTelemetry,
             npuSpikeRunning = npuSpikeRunning,
@@ -262,6 +323,8 @@ class MainActivity : AppCompatActivity() {
         )
 
         binding.tvAppStatus.text = state.appStatusText
+        binding.tvImuStatus.text = state.imuStatusText
+        binding.tvYoloBenchStatus.text = state.yoloBenchStatusText
         binding.tvFgsStatus.text = state.fgsStatusText
         binding.tvCameraStatus.text = state.cameraStatusText
         binding.tvNpuSpikeStatus.text = state.npuSpikeStatusText
@@ -278,10 +341,12 @@ class MainActivity : AppCompatActivity() {
         binding.btnToggleOfflineMock.text = state.toggleOfflineMockButtonText
         binding.btnRunNpuSpike.isEnabled = state.runNpuSpikeButtonEnabled
         binding.btnRunNpuSpike.text = state.runNpuSpikeButtonText
+        binding.btnRunYoloBench.isEnabled = state.runYoloBenchButtonEnabled
+        binding.btnRunYoloBench.text = state.runYoloBenchButtonText
     }
 
     companion object {
         private const val OFFLINE_MOCK_TICK_MS = 1000L
-        private const val UI_RENDER_INTERVAL_NS = 100_000_000L // ~10 Hz cho UI để CameraX giữ 30 FPS
+        private const val UI_RENDER_INTERVAL_NS = 100_000_000L
     }
 }

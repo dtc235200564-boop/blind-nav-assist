@@ -1,15 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Chuỗi hiển thị tiếng Việt cho giao diện kiểm thử Ngày 3 / Thứ 4 (TV3): Foreground Service + LiteRT NPU Spike + CameraX. -->
+<!-- Chuỗi hiển thị tiếng Việt cho giao diện kiểm thử Ngày 4 / Thứ 5 (TV3): IMU Gait LPF + YOLO26n COCO 416 vs 512 + FGS + NPU Spike. -->
 <resources>
-    <string name="app_name">BlindNav Assist (Day 3 FGS + NPU Spike)</string>
-    <string name="mock_safety_banner">CẢNH BÁO: ỨNG DỤNG ĐANG CHẠY DỮ LIỆU GIẢ LẬP (MOCK) KÈM CAMERAX FOREGROUND SERVICE &amp; NPU SPIKE. KHÔNG SỬ DỤNG ĐỂ HỖ TRỢ DI CHUYỂN THỰC TẾ.</string>
-    <string name="section_fgs">1. Foreground Service (Chạy nền CameraX trong túi đeo)</string>
-    <string name="section_npu_spike">2. NPU Spike — Đo P50/P95 Depth LiteRT (Gate 1: L ≤ 150 ms)</string>
-    <string name="section_camera">3. CameraX Portrait (30 FPS, 1x, KEEP_ONLY_LATEST)</string>
-    <string name="section_status">4. Trạng thái hệ thống &amp; Contracts TV4 v1.0</string>
-    <string name="section_clock">5. Đồng bộ Frame ID &amp; elapsedRealtimeNanos từng bước</string>
-    <string name="section_objects">6. Vật thể giả lập (Mock Detector)</string>
-    <string name="section_depth">7. Khoảng cách giả lập theo mét (Mock Depth)</string>
+    <string name="app_name">BlindNav Assist (Day 4 IMU + YOLO)</string>
+    <string name="mock_safety_banner">CẢNH BÁO: ỨNG DỤNG ĐANG CHẠY DỮ LIỆU GIẢ LẬP (MOCK) KÈM CAMERAX + IMU THẬT &amp; BENCHMARK LITERT. KHÔNG SỬ DỤNG ĐỂ HỖ TRỢ DI CHUYỂN THỰC TẾ.</string>
+    <string name="section_imu">1. Cảm biến IMU (pitch / roll) + Gait LPF 1.5 Hz</string>
+    <string name="section_yolo_bench">2. YOLO26n COCO Benchmark (416px vs 512px, mục tiêu ≥ 15 FPS)</string>
+    <string name="section_fgs">3. Foreground Service (Chạy nền CameraX + IMU trong túi đeo)</string>
+    <string name="section_npu_spike">4. NPU Spike — Đo P50/P95 Depth LiteRT (Gate 1: L ≤ 150 ms)</string>
+    <string name="section_camera">5. CameraX Portrait (30 FPS, 1x, KEEP_ONLY_LATEST)</string>
+    <string name="section_status">6. Trạng thái hệ thống &amp; Contracts TV4 v1.0</string>
+    <string name="section_clock">7. Đồng bộ Frame ID &amp; elapsedRealtimeNanos từng bước</string>
+    <string name="section_objects">8. Vật thể giả lập (Mock Detector)</string>
+    <string name="section_depth">9. Khoảng cách giả lập theo mét (Mock Depth)</string>
     <string name="btn_step_frame">Chạy 1 Frame</string>
     <string name="btn_cycle_env_mode">Đổi Mode (In/Out)</string>
     <string name="btn_cycle_detector">Đổi kịch bản Vật thể</string>

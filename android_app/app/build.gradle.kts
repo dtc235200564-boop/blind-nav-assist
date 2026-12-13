@@ -1,4 +1,4 @@
-// Cấu hình build cho module :app (TV3 - Ngày 3 / Thứ 4: CameraX + Foreground Service + LiteRT NPU Spike).
+// Cấu hình build cho module :app (TV3 - Ngày 4 / Thứ 5: CameraX FGS + IMU Gait LPF + YOLO26n COCO Benchmark + NPU Spike).
 // Sử dụng compileSdk = 37 và buildToolsVersion = 36.0.0 khớp với Android SDK đang cài trên máy.
 plugins {
     alias(libs.plugins.android.application)
@@ -14,7 +14,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = 1
-        versionName = "0.3.0-day3-fgs-npuspike"
+        versionName = "0.4.0-day4-imu-yolo"
     }
 
     buildTypes {

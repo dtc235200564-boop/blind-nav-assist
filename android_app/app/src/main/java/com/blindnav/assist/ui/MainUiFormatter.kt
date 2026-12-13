@@ -6,15 +6,18 @@ import com.blindnav.assist.camera.CameraTelemetry
 import com.blindnav.assist.contract.EnvironmentMode
 import com.blindnav.assist.contract.Mode
 import com.blindnav.assist.contract.Tv4ContractCompatibility
+import com.blindnav.assist.ml.YoloBenchmarkReport
+import com.blindnav.assist.ml.YoloBenchmarkRunner
 import com.blindnav.assist.mock.depth.MockDepthProfile
 import com.blindnav.assist.mock.detector.MockDetectionScenario
 import com.blindnav.assist.pipeline.MockPipelineSnapshot
 import com.blindnav.assist.pipeline.PipelineRunState
+import com.blindnav.assist.sensor.ImuTelemetry
 import com.blindnav.assist.service.ForegroundServiceStatus
 import java.util.Locale
 
 /**
- * Bộ chuyển đổi trạng thái runtime sang văn bản hiển thị [MainUiState] cho màn hình kiểm thử Ngày 3 / Thứ 4.
+ * Bộ chuyển đổi trạng thái runtime sang [MainUiState] cho màn hình kiểm thử Ngày 4 / Thứ 5 (TV3).
  */
 object MainUiFormatter {
 
@@ -22,6 +25,9 @@ object MainUiFormatter {
         runState: PipelineRunState,
         mode: Mode,
         environmentMode: EnvironmentMode,
+        imuTelemetry: ImuTelemetry,
+        yoloBenchRunning: Boolean,
+        yoloBenchReport: YoloBenchmarkReport?,
         fgsStatus: ForegroundServiceStatus,
         cameraTelemetry: CameraTelemetry,
         npuSpikeRunning: Boolean,
@@ -45,8 +51,63 @@ object MainUiFormatter {
             "Chạy Mock Offline"
         }
 
+        val imuText = buildString {
+            append("Cảm biến: ${imuTelemetry.source.label} (${if (imuTelemetry.active) "ACTIVE" else "INACTIVE"})\n")
+            append(
+                String.format(
+                    Locale.US,
+                    "Góc thô (Raw):      pitch=%+.2f° | roll=%+.2f°\n",
+                    imuTelemetry.rawPitchDeg,
+                    imuTelemetry.rawRollDeg
+                )
+            )
+            append(
+                String.format(
+                    Locale.US,
+                    "Sau Gait LPF (%.1fHz): pitch=%+.2f° | roll=%+.2f° (delay≈%.0fms)\n",
+                    imuTelemetry.gaitLpfCutoffHz,
+                    imuTelemetry.filteredPitchDeg,
+                    imuTelemetry.filteredRollDeg,
+                    imuTelemetry.gaitLpfDelayMs
+                )
+            )
+            val alignStatus = if (imuTelemetry.withinMountTarget) {
+                "ĐẠT VÙNG ĐEO NGỰC (pitch 10°±2°, |roll|≤5°)"
+            } else {
+                "CHƯA VÀO VÙNG MỤC TIÊU (cần pitch 10°±2°, |roll|≤5°)"
+            }
+            append("Căn góc đeo ngực: $alignStatus\n")
+            append("Số mẫu IMU: ${imuTelemetry.sampleCount} | tsNs=${imuTelemetry.lastTimestampNs}")
+        }
+
+        val yoloText = when {
+            yoloBenchRunning -> "Đang đo FPS YOLO26n COCO (416px vs 512px, Warmup 5 + Đo 30 + NMS)..."
+            yoloBenchReport == null -> buildString {
+                append("Sẵn sàng đo FPS YOLO26n COCO (Input NCHW [1,3,H,W], Output [1,84,N] + NMS 6 lớp, mục tiêu ≥15 FPS).\n")
+                append("Đang chờ TV1 bàn giao yolo26n_coco_416_fp32.tflite & yolo26n_coco_512_fp32.tflite.\n")
+                append("Thư mục nạp qua adb push:\n$dropFolderPath")
+            }
+
+            yoloBenchReport.discoveredYoloModels.isEmpty() -> buildString {
+                append("Thiết bị: ${yoloBenchReport.deviceSummary}\n")
+                append("Kết quả quét: CHƯA TÌM THẤY file yolo*.tflite (không giả lập số FPS).\n")
+                append("Đẩy file của TV1 vào:\n${yoloBenchReport.dropFolderPath}\nrồi bấm 'Đo FPS YOLO (416/512)'.")
+            }
+
+            else -> buildString {
+                append("Thiết bị: ${yoloBenchReport.deviceSummary}\n")
+                yoloBenchReport.results.forEach { r ->
+                    append("\n• ${YoloBenchmarkRunner.formatSummary(r)}")
+                }
+                append("\n\nKết luận 416 vs 512: ${yoloBenchReport.recommendedModelNote}")
+                if (!yoloBenchReport.savedReportPath.isNullOrBlank()) {
+                    append("\nĐã lưu báo cáo: ${yoloBenchReport.savedReportPath}")
+                }
+            }
+        }
+
         val fgsText = buildString {
-            append("Foreground Service (type=camera): ")
+            append("Foreground Service (type=camera + IMU): ")
             append(if (fgsStatus.isRunning) "ĐANG CHẠY (ACTIVE)" else "ĐÃ DỪNG")
             append("\n")
             append("Tổng khung FGS: ${fgsStatus.totalFgsFrames} | Khung thu khi chạy nền/túi: ${fgsStatus.backgroundFrames}\n")
@@ -89,23 +150,20 @@ object MainUiFormatter {
         }
 
         val npuText = when {
-            npuSpikeRunning -> "Đang chạy LiteRT NPU Spike (Warmup + 30 lượt đo P50/P95)..."
+            npuSpikeRunning -> "Đang chạy LiteRT NPU Spike Depth (Warmup + 30 lượt đo P50/P95)..."
             npuSpikeReport == null -> buildString {
-                append("Sẵn sàng chạy LiteRT NPU Spike (Gate 1: L_P95 ≤ 150 ms).\n")
-                append("Đang chờ TV2 bàn giao file .tflite (Depth-Anything-V2-Metric-S 308px / YOLO26n-depth 384|512px).\n")
-                append("Thư mục nạp model qua adb push:\n$dropFolderPath")
+                append("Sẵn sàng chạy LiteRT NPU Spike Depth (Gate 1: L_P95 ≤ 150 ms).\n")
+                append("Chờ TV2 bàn giao Depth-Anything-V2-Metric-S / YOLO26n-depth (.tflite) tại:\n$dropFolderPath")
             }
 
             npuSpikeReport.discoveredModels.isEmpty() -> buildString {
                 append("Thiết bị: ${npuSpikeReport.deviceSummary}\n")
-                append("Hỗ trợ LiteRT GPU Delegate: ${if (npuSpikeReport.gpuDelegateSupportedByDevice) "CÓ" else "KHÔNG (sẽ fallback CPU)"}\n")
-                append("Kết quả quét: CHƯA TÌM THẤY file .tflite nào (không giả lập số liệu Gate 1).\n")
-                append("Hướng dẫn: đẩy file .tflite của TV2 vào:\n${npuSpikeReport.dropFolderPath}\nrồi bấm 'Chạy NPU Spike (Gate 1)'.")
+                append("GPU Delegate thiết bị: ${if (npuSpikeReport.gpuDelegateSupportedByDevice) "CÓ" else "KHÔNG"}\n")
+                append("Chưa tìm thấy file .tflite nào (không giả lập số liệu Gate 1).")
             }
 
             else -> buildString {
                 append("Thiết bị: ${npuSpikeReport.deviceSummary}\n")
-                append("GPU Delegate thiết bị: ${if (npuSpikeReport.gpuDelegateSupportedByDevice) "CÓ" else "KHÔNG"}\n")
                 npuSpikeReport.results.forEach { result ->
                     append("\n• ${BenchmarkStats.formatSummary(result)}")
                 }
@@ -117,17 +175,25 @@ object MainUiFormatter {
 
         val detectorStatus = "READY [MOCK] • $detectorName\nKịch bản: ${detectionScenario.displayName}"
         val depthStatus = "READY [MOCK] • $depthName\nCấu hình: ${depthProfile.displayName}"
+        val imuSourceNote = if (imuTelemetry.active && imuTelemetry.sampleCount > 0L) {
+            "IMU thật sau Gait LPF (pitch=${String.format(Locale.US, "%.2f", imuTelemetry.filteredPitchDeg)}°, roll=${String.format(Locale.US, "%.2f", imuTelemetry.filteredRollDeg)}°)"
+        } else {
+            "IMU đang chờ mẫu cảm biến đầu tiên (placeholder 0°, 0°)"
+        }
         val contractsStatus = buildString {
             append("Contract FramePacket.mode: ${environmentMode.name} (staging Mode: ${mode.name})\n")
             append("Đã nối contracts/ TV4 v${Tv4ContractCompatibility.TV4_SCHEMA_VERSION}: FramePacket + SpatialObject + HazardAlert\n")
-            append("IMU: placeholder (0°, 0°) — sẽ tích hợp IMU + Gait LPF ở Thứ 5")
+            append("FramePacket.imu: $imuSourceNote")
         }
 
-        val spikeBtnText = if (npuSpikeRunning) "Đang đo NPU Spike..." else "Chạy NPU Spike (Gate 1)"
+        val spikeBtnText = if (npuSpikeRunning) "Đang đo Depth..." else "NPU Spike Depth"
+        val yoloBtnText = if (yoloBenchRunning) "Đang đo YOLO..." else "Đo FPS YOLO (416/512)"
 
         if (snapshot == null) {
             return MainUiState(
                 appStatusText = runState.label,
+                imuStatusText = imuText,
+                yoloBenchStatusText = yoloText,
                 fgsStatusText = fgsText,
                 cameraStatusText = cameraText,
                 npuSpikeStatusText = npuText,
@@ -142,8 +208,10 @@ object MainUiFormatter {
                 mockDepthText = "[MOCK] Chưa có dữ liệu khoảng cách giả lập.",
                 toggleFgsCameraButtonText = toggleFgsLabel,
                 toggleOfflineMockButtonText = toggleOfflineLabel,
-                runNpuSpikeButtonEnabled = !npuSpikeRunning,
-                runNpuSpikeButtonText = spikeBtnText
+                runNpuSpikeButtonEnabled = !npuSpikeRunning && !yoloBenchRunning,
+                runNpuSpikeButtonText = spikeBtnText,
+                runYoloBenchButtonEnabled = !yoloBenchRunning && !npuSpikeRunning,
+                runYoloBenchButtonText = yoloBtnText
             )
         }
 
@@ -234,6 +302,8 @@ object MainUiFormatter {
 
         return MainUiState(
             appStatusText = "${runState.label} • Nguồn: ${snapshot.sourceType.label}",
+            imuStatusText = imuText,
+            yoloBenchStatusText = yoloText,
             fgsStatusText = fgsText,
             cameraStatusText = cameraText,
             npuSpikeStatusText = npuText,
@@ -248,8 +318,10 @@ object MainUiFormatter {
             mockDepthText = depthFormatted,
             toggleFgsCameraButtonText = toggleFgsLabel,
             toggleOfflineMockButtonText = toggleOfflineLabel,
-            runNpuSpikeButtonEnabled = !npuSpikeRunning,
-            runNpuSpikeButtonText = spikeBtnText
+            runNpuSpikeButtonEnabled = !npuSpikeRunning && !yoloBenchRunning,
+            runNpuSpikeButtonText = spikeBtnText,
+            runYoloBenchButtonEnabled = !yoloBenchRunning && !npuSpikeRunning,
+            runYoloBenchButtonText = yoloBtnText
         )
     }
 }

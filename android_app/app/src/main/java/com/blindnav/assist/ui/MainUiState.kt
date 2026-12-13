@@ -1,13 +1,15 @@
 package com.blindnav.assist.ui
 
 /**
- * Mô hình trạng thái giao diện kiểm thử Ngày 3 / Thứ 4 (TV3):
- * - CameraX Portrait 30 FPS 1x `KEEP_ONLY_LATEST` chạy bên trong `CameraForegroundService` (hỗ trợ chạy nền trong túi).
- * - Bộ đo NPU Spike LiteRT (`P50 / P95 L ≤ 150 ms`, kiểm tra fallback CPU) sẵn sàng đón file `.tflite` từ TV2.
- * - Pipeline end-to-end nối `contracts/` v1.0 + Mock Detector + Mock Depth + log `elapsedRealtimeNanos`.
+ * Mô hình trạng thái giao diện kiểm thử Ngày 4 / Thứ 5 (TV3):
+ * - IMU (`pitch`, `roll`) thật + Gait LPF 1.5 Hz đổ trực tiếp vào `FramePacket.imu`.
+ * - Bộ đo FPS YOLO26n COCO (416px vs 512px, NCHW `[1,3,H,W]`, Output `[1,84,N]` + NMS).
+ * - CameraX Portrait 30 FPS 1x trong `CameraForegroundService` + LiteRT NPU Spike Depth + Mock end-to-end.
  */
 data class MainUiState(
     val appStatusText: String,
+    val imuStatusText: String,
+    val yoloBenchStatusText: String,
     val fgsStatusText: String,
     val cameraStatusText: String,
     val npuSpikeStatusText: String,
@@ -23,5 +25,7 @@ data class MainUiState(
     val toggleFgsCameraButtonText: String,
     val toggleOfflineMockButtonText: String,
     val runNpuSpikeButtonEnabled: Boolean,
-    val runNpuSpikeButtonText: String
+    val runNpuSpikeButtonText: String,
+    val runYoloBenchButtonEnabled: Boolean,
+    val runYoloBenchButtonText: String
 )

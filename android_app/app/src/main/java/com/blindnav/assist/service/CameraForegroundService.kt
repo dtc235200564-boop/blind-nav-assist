@@ -19,6 +19,7 @@ import androidx.lifecycle.LifecycleService
 import com.blindnav.assist.camera.CameraStatus
 import com.blindnav.assist.camera.CameraTelemetry
 import com.blindnav.assist.camera.CameraXController
+import com.blindnav.assist.sensor.ImuSensorController
 import com.blindnav.assist.ui.MainActivity
 import java.util.Locale
 
@@ -35,6 +36,7 @@ import java.util.Locale
 class CameraForegroundService : LifecycleService() {
 
     private var cameraXController: CameraXController? = null
+    private var imuSensorController: ImuSensorController? = null
     private var lastHeartbeatLogNs: Long = 0L
 
     override fun onCreate() {
@@ -127,11 +129,22 @@ class CameraForegroundService : LifecycleService() {
             resetMetrics = true
         )
 
+        // Khởi chạy IMU + Gait LPF chạy đồng thời trong Foreground Service để FramePacket luôn có góc thật.
+        val imu = ImuSensorController(
+            context = this,
+            clock = AppPipelineSession.clock,
+            onImuUpdated = { imuTelemetry ->
+                AppPipelineSession.updateImuTelemetry(imuTelemetry)
+            }
+        )
+        imu.start()
+        imuSensorController = imu
+
         // Cho phép MainActivity gắn/tháo PreviewView về sau mà không dừng ImageAnalysis của Service.
         AppPipelineSession.registerServicePreviewHandler { previewView ->
             controller.updatePreview(previewView)
         }
-        Log.d(TAG, "[FGS_CAMERA] Started CameraForegroundService (type=camera)")
+        Log.d(TAG, "[FGS_CAMERA] Started CameraForegroundService (type=camera + IMU Gait LPF)")
     }
 
     private fun handleFrameHeartbeat(timestampNs: Long, telemetry: CameraTelemetry) {
@@ -162,16 +175,19 @@ class CameraForegroundService : LifecycleService() {
 
         if (lastHeartbeatLogNs == 0L || timestampNs - lastHeartbeatLogNs >= HEARTBEAT_INTERVAL_NS) {
             lastHeartbeatLogNs = timestampNs
+            val imu = AppPipelineSession.latestImuTelemetry
             Log.d(
                 TAG,
                 String.format(
                     Locale.US,
-                    "[FGS_CAMERA] alive=true | uiForeground=%s | screenOn=%s | totalFrames=%d | bgFrames=%d | fps=%.1f | tsNs=%d",
+                    "[FGS_CAMERA] alive=true | uiForeground=%s | screenOn=%s | totalFrames=%d | bgFrames=%d | fps=%.1f | imuPitch=%.2f° | imuRoll=%.2f° | tsNs=%d",
                     isUiFg,
                     screenInteractive,
                     totalFrames,
                     bgFrames,
                     telemetry.fps,
+                    imu.filteredPitchDeg,
+                    imu.filteredRollDeg,
                     timestampNs
                 )
             )
@@ -180,6 +196,8 @@ class CameraForegroundService : LifecycleService() {
 
     private fun stopServiceCleanly() {
         AppPipelineSession.registerServicePreviewHandler(null)
+        imuSensorController?.stop()
+        imuSensorController = null
         cameraXController?.release()
         cameraXController = null
         AppPipelineSession.pipelineCoordinator.pause()
@@ -190,6 +208,8 @@ class CameraForegroundService : LifecycleService() {
 
     override fun onDestroy() {
         AppPipelineSession.registerServicePreviewHandler(null)
+        imuSensorController?.stop()
+        imuSensorController = null
         cameraXController?.release()
         cameraXController = null
         AppPipelineSession.updateFgsStatus { it.copy(isRunning = false) }

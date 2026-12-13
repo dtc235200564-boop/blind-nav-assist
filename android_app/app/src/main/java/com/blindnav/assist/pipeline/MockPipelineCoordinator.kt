@@ -57,6 +57,7 @@ class MockPipelineCoordinator(
     private var runState: PipelineRunState = PipelineRunState.IDLE
     private var currentMode: Mode = Mode.NORMAL
     private var currentEnvironmentMode: EnvironmentMode = EnvironmentMode.OUTDOOR
+    private var latestImuSample: FrameImuSample = FrameImuSample(isPlaceholder = true)
     private var latestSnapshot: MockPipelineSnapshot? = null
 
     fun getRunState(): PipelineRunState = synchronized(lock) { runState }
@@ -73,6 +74,11 @@ class MockPipelineCoordinator(
     fun setEnvironmentMode(mode: EnvironmentMode) {
         synchronized(lock) { currentEnvironmentMode = mode }
         logger.d(TAG, "[PIPELINE] Contract EnvironmentMode -> $mode")
+    }
+
+    /** Cập nhật mẫu IMU thật (đã qua Gait LPF ở Thứ 5) để đóng gói vào [FramePacket.imu]. */
+    fun updateImuSample(sample: FrameImuSample) {
+        synchronized(lock) { latestImuSample = sample }
     }
 
     fun cycleEnvironmentMode(): EnvironmentMode {
@@ -152,6 +158,7 @@ class MockPipelineCoordinator(
         val frameId: Long
         val modeSnapshot: Mode
         val envModeSnapshot: EnvironmentMode
+        val imuSnapshot: FrameImuSample
         val stateSnapshot: PipelineRunState
         val isMonotonic: Boolean
 
@@ -159,18 +166,19 @@ class MockPipelineCoordinator(
             frameId = nextFrameId++
             modeSnapshot = currentMode
             envModeSnapshot = currentEnvironmentMode
+            imuSnapshot = latestImuSample
             stateSnapshot = runState
             isMonotonic = lastFrameTimestampNs < 0L || capturedTimestampNs > lastFrameTimestampNs
             lastFrameTimestampNs = capturedTimestampNs
         }
 
-        // Bước 1: Đóng gói FramePacket theo contracts/frame_packet.schema.json v1.0
+        // Bước 1: Đóng gói FramePacket theo contracts/frame_packet.schema.json v1.0 (kèm IMU thật sau Gait LPF)
         val framePacket = FramePacket(
             frameId = frameId,
             timestampNs = capturedTimestampNs,
             mode = envModeSnapshot,
             image = imageMeta,
-            imu = FrameImuSample(isPlaceholder = true)
+            imu = imuSnapshot
         )
         val tContractBuiltNs = clock.elapsedRealtimeNanos()
 
