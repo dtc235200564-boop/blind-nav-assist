@@ -11,7 +11,6 @@ import androidx.annotation.OptIn
 import androidx.camera.camera2.interop.Camera2CameraInfo
 import androidx.camera.camera2.interop.Camera2Interop
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
-import androidx.camera.core.AspectRatio
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
@@ -37,10 +36,11 @@ enum class CameraStatus(val label: String) {
     PERMISSION_REQUIRED("CHỜ CẤP QUYỀN CAMERA"),
     STARTING("ĐANG KHỞI TẠO CAMERAX..."),
     STREAMING("ĐANG THU HÌNH (30 FPS TARGET, 1x, KEEP_ONLY_LATEST)"),
+    STREAMING_BACKGROUND("ĐANG THU HÌNH NỀN TRONG FOREGROUND SERVICE (30 FPS, 1x)"),
     ERROR("LỖI CAMERAX")
 }
 
-/** Thông số giám sát trực tiếp từ CameraX để hiển thị trên màn hình kiểm thử Ngày 2. */
+/** Thông số giám sát trực tiếp từ CameraX để hiển thị trên màn hình kiểm thử. */
 data class CameraTelemetry(
     val status: CameraStatus = CameraStatus.STOPPED,
     val fps: Double = 0.0,
@@ -52,19 +52,20 @@ data class CameraTelemetry(
     val targetFpsRange: String = "[30, 30]",
     val timestampSource: String = "Chưa đo",
     val backpressureStrategy: String = "STRATEGY_KEEP_ONLY_LATEST",
+    val hasPreviewSurface: Boolean = false,
     val errorMessage: String? = null
 )
 
 /**
- * Bộ điều khiển CameraX `ImageAnalysis` cho TV3 (Ngày 2 / Thứ 3).
+ * Bộ điều khiển CameraX `ImageAnalysis` cho TV3 (Ngày 2 + Ngày 3 / Thứ 4).
  *
  * Cấu hình bám sát spec Bước 1:
  * - Chế độ dọc (Portrait, `Surface.ROTATION_0`).
  * - Ống kính chính sau (`DEFAULT_BACK_CAMERA`) và khóa tỉ lệ zoom = `1.0f` (1x).
  * - Tốc độ mục tiêu `30 FPS` qua `Camera2Interop` (`CONTROL_AE_TARGET_FPS_RANGE = [30, 30]`).
- * - Chiến lược backpressure: `ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST` (luôn bỏ khung cũ, tránh dồn trễ).
- * - Định dạng đầu ra: `YUV_420_888` khớp `contracts/frame_packet.schema.json`.
- * - Chuẩn hóa timestamp về `SystemClock.elapsedRealtimeNanos()` và luôn đóng `ImageProxy` trong `finally`.
+ * - Chiến lược backpressure: `ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST` (bỏ khung cũ, tránh dồn trễ).
+ * - Hỗ trợ gắn vòng đời vào [androidx.lifecycle.LifecycleService] (Foreground Service) với `previewView = null`
+ *   để tiếp tục thu hình ổn định khi app chạy nền / nằm trong túi đeo ngực.
  */
 class CameraXController(
     private val context: Context,
@@ -84,15 +85,41 @@ class CameraXController(
     @Volatile
     private var activeZoomRatio: Float = 1.0f
 
+    @Volatile
+    private var hasPreviewAttached: Boolean = false
+
     private var cameraProvider: ProcessCameraProvider? = null
     private var boundCamera: Camera? = null
+    private var activeLifecycleOwner: LifecycleOwner? = null
+
+    /**
+     * Khởi chạy CameraX gắn vào [lifecycleOwner].
+     * Truyền [previewView] = `null` khi chạy nền không màn hình trong `CameraForegroundService`.
+     */
+    fun start(
+        lifecycleOwner: LifecycleOwner,
+        previewView: PreviewView? = null,
+        resetMetrics: Boolean = true
+    ) {
+        if (resetMetrics) {
+            fpsTracker.reset()
+            timestampNormalizer.reset()
+        }
+        activeLifecycleOwner = lifecycleOwner
+        onStatusChanged(CameraTelemetry(status = CameraStatus.STARTING))
+        bindUseCases(lifecycleOwner, previewView)
+    }
+
+    /**
+     * Gắn hoặc tháo [PreviewView] mà không dừng luồng `ImageAnalysis` của Foreground Service.
+     */
+    fun updatePreview(previewView: PreviewView?) {
+        val owner = activeLifecycleOwner ?: return
+        bindUseCases(owner, previewView)
+    }
 
     @OptIn(ExperimentalCamera2Interop::class)
-    fun start(lifecycleOwner: LifecycleOwner, previewView: PreviewView) {
-        fpsTracker.reset()
-        timestampNormalizer.reset()
-        onStatusChanged(CameraTelemetry(status = CameraStatus.STARTING))
-
+    private fun bindUseCases(lifecycleOwner: LifecycleOwner, previewView: PreviewView?) {
         val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
         cameraProviderFuture.addListener(
             {
@@ -111,15 +138,6 @@ class CameraXController(
                         )
                         .build()
 
-                    val previewBuilder = Preview.Builder()
-                        .setTargetRotation(Surface.ROTATION_0)
-                        .setResolutionSelector(resolutionSelector)
-                    Camera2Interop.Extender(previewBuilder)
-                        .setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, targetFps)
-                    val preview = previewBuilder.build().also {
-                        it.surfaceProvider = previewView.surfaceProvider
-                    }
-
                     val analysisBuilder = ImageAnalysis.Builder()
                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                         .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888)
@@ -135,12 +153,22 @@ class CameraXController(
 
                     val cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
                     provider.unbindAll()
-                    val camera = provider.bindToLifecycle(
-                        lifecycleOwner,
-                        cameraSelector,
-                        preview,
-                        imageAnalysis
-                    )
+
+                    val camera = if (previewView != null) {
+                        val previewBuilder = Preview.Builder()
+                            .setTargetRotation(Surface.ROTATION_0)
+                            .setResolutionSelector(resolutionSelector)
+                        Camera2Interop.Extender(previewBuilder)
+                            .setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, targetFps)
+                        val preview = previewBuilder.build().also {
+                            it.surfaceProvider = previewView.surfaceProvider
+                        }
+                        hasPreviewAttached = true
+                        provider.bindToLifecycle(lifecycleOwner, cameraSelector, preview, imageAnalysis)
+                    } else {
+                        hasPreviewAttached = false
+                        provider.bindToLifecycle(lifecycleOwner, cameraSelector, imageAnalysis)
+                    }
                     boundCamera = camera
 
                     // Khóa đúng ống kính chính 1x theo quy chuẩn hiệu chuẩn khoảng cách.
@@ -157,14 +185,23 @@ class CameraXController(
                     Log.d(
                         TAG,
                         "CameraX bound: lens=DEFAULT_BACK_1X, zoom=$activeZoomRatio, " +
-                            "targetFps=$targetFps, sensorRealtime=$sensorTimestampIsRealtime"
+                            "preview=$hasPreviewAttached, targetFps=$targetFps, sensorRealtime=$sensorTimestampIsRealtime"
                     )
+
+                    val status = if (hasPreviewAttached) {
+                        CameraStatus.STREAMING
+                    } else {
+                        CameraStatus.STREAMING_BACKGROUND
+                    }
 
                     onStatusChanged(
                         CameraTelemetry(
-                            status = CameraStatus.STREAMING,
+                            status = status,
+                            fps = fpsTracker.currentFps(),
+                            totalFrames = fpsTracker.totalFrames(),
                             zoomRatio = activeZoomRatio,
                             targetFpsRange = "[30, 30]",
+                            hasPreviewSurface = hasPreviewAttached,
                             timestampSource = if (sensorTimestampIsRealtime) {
                                 NormalizedTimestampSource.SENSOR_REALTIME.label
                             } else {
@@ -206,8 +243,14 @@ class CameraXController(
                 format = FrameImageFormat.YUV_420_888
             )
 
+            val status = if (hasPreviewAttached) {
+                CameraStatus.STREAMING
+            } else {
+                CameraStatus.STREAMING_BACKGROUND
+            }
+
             val telemetry = CameraTelemetry(
-                status = CameraStatus.STREAMING,
+                status = status,
                 fps = fps,
                 totalFrames = fpsTracker.totalFrames(),
                 width = meta.width,
@@ -215,6 +258,7 @@ class CameraXController(
                 rotationDeg = meta.rotationDeg,
                 zoomRatio = activeZoomRatio,
                 targetFpsRange = "[30, 30]",
+                hasPreviewSurface = hasPreviewAttached,
                 timestampSource = normalized.source.label
             )
 
@@ -232,6 +276,8 @@ class CameraXController(
             Log.w(TAG, "Lỗi khi unbind CameraX: ${ex.message}")
         }
         boundCamera = null
+        activeLifecycleOwner = null
+        hasPreviewAttached = false
         onStatusChanged(CameraTelemetry(status = CameraStatus.STOPPED))
     }
 

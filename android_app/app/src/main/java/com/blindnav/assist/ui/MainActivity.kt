@@ -2,48 +2,46 @@ package com.blindnav.assist.ui
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import com.blindnav.assist.benchmark.LiteRtNpuSpikeRunner
+import com.blindnav.assist.benchmark.NpuSpikeRunReport
 import com.blindnav.assist.camera.CameraStatus
 import com.blindnav.assist.camera.CameraTelemetry
-import com.blindnav.assist.camera.CameraXController
 import com.blindnav.assist.databinding.ActivityMainBinding
-import com.blindnav.assist.mock.depth.MockDepthEstimator
-import com.blindnav.assist.mock.detector.MockObjectDetector
-import com.blindnav.assist.pipeline.MockPipelineCoordinator
 import com.blindnav.assist.pipeline.PipelineRunState
-import com.blindnav.assist.time.AndroidMonotonicClock
+import com.blindnav.assist.service.AppPipelineSession
+import com.blindnav.assist.service.CameraForegroundService
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 /**
- * Màn hình kiểm thử tối giản của ứng dụng khung Android (TV3 - Ngày 2 / Thứ 3).
+ * Màn hình kiểm thử tối giản của ứng dụng khung Android (TV3 - Ngày 3 / Thứ 4).
  *
  * Nguyên tắc kiến trúc:
- * - Tách rời điều khiển CameraX vào [CameraXController], pipeline vào [MockPipelineCoordinator],
- *   và định dạng hiển thị vào [MainUiFormatter].
- * - Luôn hiển thị cảnh báo ứng dụng đang chạy dữ liệu MOCK, không dùng hỗ trợ di chuyển thực tế.
- * - Giới hạn nhịp cập nhật UI (~10 Hz) để CameraX `ImageAnalysis` giữ trọn 30 FPS ở luồng nền.
+ * - Luồng CameraX được gắn vào [CameraForegroundService] thông qua [AppPipelineSession].
+ *   Khi `MainActivity` vào `onStop()` (thu nhỏ app / bỏ điện thoại vào túi đeo), Activity chỉ tháo
+ *   `PreviewView` còn Foreground Service vẫn tiếp tục thu khung hình CameraX ở nền.
+ * - Tích hợp nút chạy **LiteRT NPU Spike (Gate 1)** trên luồng nền riêng, không chặn UI.
  */
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
-
-    private val monotonicClock = AndroidMonotonicClock()
-    private val mockDetector = MockObjectDetector()
-    private val mockDepthEstimator = MockDepthEstimator()
-    private val pipelineCoordinator = MockPipelineCoordinator(
-        clock = monotonicClock,
-        detector = mockDetector,
-        depthEstimator = mockDepthEstimator
-    )
-
-    private lateinit var cameraXController: CameraXController
+    private lateinit var npuSpikeRunner: LiteRtNpuSpikeRunner
+    private val benchmarkExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "NpuSpikeBenchmarkThread")
+    }
 
     @Volatile
-    private var latestCameraTelemetry: CameraTelemetry = CameraTelemetry()
+    private var npuSpikeRunning: Boolean = false
+
+    @Volatile
+    private var lastNpuSpikeReport: NpuSpikeRunReport? = null
 
     @Volatile
     private var lastUiRenderNs: Long = 0L
@@ -51,23 +49,26 @@ class MainActivity : AppCompatActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val offlineTick = object : Runnable {
         override fun run() {
-            if (pipelineCoordinator.getRunState() == PipelineRunState.RUNNING) {
-                pipelineCoordinator.stepFrame()
+            if (AppPipelineSession.pipelineCoordinator.getRunState() == PipelineRunState.RUNNING) {
+                AppPipelineSession.pipelineCoordinator.stepFrame()
                 renderState()
                 mainHandler.postDelayed(this, OFFLINE_MOCK_TICK_MS)
             }
         }
     }
 
-    private val cameraPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            startCameraPipeline()
+    private val permissionsLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val cameraGranted = results[Manifest.permission.CAMERA] == true || hasCameraPermission()
+        if (cameraGranted) {
+            startForegroundCameraSession()
         } else {
-            latestCameraTelemetry = CameraTelemetry(
-                status = CameraStatus.PERMISSION_REQUIRED,
-                errorMessage = "Người dùng chưa cấp quyền CAMERA — có thể dùng chế độ Mock Offline."
+            AppPipelineSession.updateCameraTelemetry(
+                CameraTelemetry(
+                    status = CameraStatus.PERMISSION_REQUIRED,
+                    errorMessage = "Chưa có quyền CAMERA — không thể bật CameraForegroundService."
+                )
             )
             renderState()
         }
@@ -78,103 +79,119 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        cameraXController = CameraXController(
-            context = this,
-            clock = monotonicClock,
-            onFrameReady = { imageMeta, timestampNs, telemetry ->
-                latestCameraTelemetry = telemetry
-                pipelineCoordinator.processCameraFrame(imageMeta, timestampNs)
-                scheduleThrottledUiRender(timestampNs)
-            },
-            onStatusChanged = { telemetry ->
-                latestCameraTelemetry = telemetry
-                mainHandler.post { renderState() }
-            }
+        npuSpikeRunner = LiteRtNpuSpikeRunner(
+            context = applicationContext,
+            clock = AppPipelineSession.clock
         )
 
         setupControls()
 
-        // Chạy sẵn 1 khung hình mẫu để luôn có dữ liệu kiểm tra ngay khi mở app.
-        pipelineCoordinator.stepFrame()
+        // Đảm bảo luôn có ít nhất 1 khung hình mẫu khi khởi chạy lần đầu.
+        if (AppPipelineSession.pipelineCoordinator.getLatestSnapshot() == null) {
+            AppPipelineSession.pipelineCoordinator.stepFrame()
+        }
         renderState()
 
         if (hasCameraPermission()) {
-            startCameraPipeline()
+            if (!AppPipelineSession.fgsStatus.isRunning) {
+                startForegroundCameraSession()
+            }
         } else {
-            latestCameraTelemetry = CameraTelemetry(status = CameraStatus.PERMISSION_REQUIRED)
-            renderState()
-            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+            requestRequiredPermissions()
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        AppPipelineSession.setUiListener {
+            scheduleThrottledUiRender()
+        }
+        AppPipelineSession.attachPreview(binding.previewView)
+        renderState()
     }
 
     override fun onStop() {
         super.onStop()
+        AppPipelineSession.setUiListener(null)
         stopOfflineLoop()
-        cameraXController.stop()
-        if (pipelineCoordinator.getRunState() == PipelineRunState.RUNNING_CAMERAX) {
-            pipelineCoordinator.pause()
-        }
-        renderState()
+        // Chỉ tháo PreviewView — GIỮ NGUYÊN CameraForegroundService chạy nền để kiểm thử chế độ trong túi đeo.
+        AppPipelineSession.detachPreview()
     }
 
     override fun onDestroy() {
         super.onDestroy()
         mainHandler.removeCallbacksAndMessages(null)
-        cameraXController.release()
+        benchmarkExecutor.shutdown()
     }
 
     private fun setupControls() {
         binding.btnToggleCamera.setOnClickListener {
-            val active = latestCameraTelemetry.status == CameraStatus.STREAMING ||
-                latestCameraTelemetry.status == CameraStatus.STARTING
-            if (active) {
-                cameraXController.stop()
-                pipelineCoordinator.pause()
+            if (AppPipelineSession.fgsStatus.isRunning) {
+                CameraForegroundService.stop(this)
                 renderState()
             } else if (hasCameraPermission()) {
-                startCameraPipeline()
+                startForegroundCameraSession()
             } else {
-                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                requestRequiredPermissions()
             }
         }
 
+        binding.btnRunNpuSpike.setOnClickListener {
+            triggerNpuSpikeBenchmark()
+        }
+
         binding.btnToggleOfflineMock.setOnClickListener {
-            if (pipelineCoordinator.getRunState() == PipelineRunState.RUNNING) {
+            if (AppPipelineSession.pipelineCoordinator.getRunState() == PipelineRunState.RUNNING) {
                 stopOfflineLoop()
             } else {
-                cameraXController.stop()
+                if (AppPipelineSession.fgsStatus.isRunning) {
+                    CameraForegroundService.stop(this)
+                }
                 startOfflineLoop()
             }
             renderState()
         }
 
         binding.btnStepFrame.setOnClickListener {
-            pipelineCoordinator.stepFrame()
+            AppPipelineSession.pipelineCoordinator.stepFrame()
             renderState()
         }
 
         binding.btnCycleEnvMode.setOnClickListener {
-            pipelineCoordinator.cycleEnvironmentMode()
-            if (pipelineCoordinator.getRunState() != PipelineRunState.RUNNING_CAMERAX) {
-                pipelineCoordinator.stepFrame()
+            AppPipelineSession.pipelineCoordinator.cycleEnvironmentMode()
+            if (!AppPipelineSession.fgsStatus.isRunning) {
+                AppPipelineSession.pipelineCoordinator.stepFrame()
             }
             renderState()
         }
 
         binding.btnCycleDetectorScenario.setOnClickListener {
-            mockDetector.cycleScenario()
-            if (pipelineCoordinator.getRunState() != PipelineRunState.RUNNING_CAMERAX) {
-                pipelineCoordinator.stepFrame()
+            AppPipelineSession.mockDetector.cycleScenario()
+            if (!AppPipelineSession.fgsStatus.isRunning) {
+                AppPipelineSession.pipelineCoordinator.stepFrame()
             }
             renderState()
         }
 
         binding.btnCycleDepthProfile.setOnClickListener {
-            mockDepthEstimator.cycleProfile()
-            if (pipelineCoordinator.getRunState() != PipelineRunState.RUNNING_CAMERAX) {
-                pipelineCoordinator.stepFrame()
+            AppPipelineSession.mockDepthEstimator.cycleProfile()
+            if (!AppPipelineSession.fgsStatus.isRunning) {
+                AppPipelineSession.pipelineCoordinator.stepFrame()
             }
             renderState()
+        }
+    }
+
+    private fun triggerNpuSpikeBenchmark() {
+        if (npuSpikeRunning) return
+        npuSpikeRunning = true
+        renderState()
+
+        benchmarkExecutor.execute {
+            val report = npuSpikeRunner.runAllDiscovered()
+            lastNpuSpikeReport = report
+            npuSpikeRunning = false
+            mainHandler.post { renderState() }
         }
     }
 
@@ -185,27 +202,42 @@ class MainActivity : AppCompatActivity() {
         ) == PackageManager.PERMISSION_GRANTED
     }
 
-    private fun startCameraPipeline() {
+    private fun requestRequiredPermissions() {
+        val perms = mutableListOf(Manifest.permission.CAMERA)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(
+                    this,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                perms.add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+        permissionsLauncher.launch(perms.toTypedArray())
+    }
+
+    private fun startForegroundCameraSession() {
         stopOfflineLoop()
-        pipelineCoordinator.startCameraXMode()
-        cameraXController.start(lifecycleOwner = this, previewView = binding.previewView)
+        AppPipelineSession.attachPreview(binding.previewView)
+        CameraForegroundService.start(this)
         renderState()
     }
 
     private fun startOfflineLoop() {
-        pipelineCoordinator.start()
+        AppPipelineSession.pipelineCoordinator.start()
         mainHandler.removeCallbacks(offlineTick)
         mainHandler.post(offlineTick)
     }
 
     private fun stopOfflineLoop() {
-        if (pipelineCoordinator.getRunState() == PipelineRunState.RUNNING) {
-            pipelineCoordinator.pause()
+        if (AppPipelineSession.pipelineCoordinator.getRunState() == PipelineRunState.RUNNING) {
+            AppPipelineSession.pipelineCoordinator.pause()
         }
         mainHandler.removeCallbacks(offlineTick)
     }
 
-    private fun scheduleThrottledUiRender(nowNs: Long) {
+    private fun scheduleThrottledUiRender() {
+        val nowNs = AppPipelineSession.clock.elapsedRealtimeNanos()
         if (nowNs - lastUiRenderNs >= UI_RENDER_INTERVAL_NS) {
             lastUiRenderNs = nowNs
             mainHandler.post { renderState() }
@@ -214,19 +246,25 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderState() {
         val state = MainUiFormatter.format(
-            runState = pipelineCoordinator.getRunState(),
-            mode = pipelineCoordinator.getMode(),
-            environmentMode = pipelineCoordinator.getEnvironmentMode(),
-            cameraTelemetry = latestCameraTelemetry,
-            detectorName = mockDetector.detectorName,
-            depthName = mockDepthEstimator.estimatorName,
-            detectionScenario = mockDetector.currentScenario(),
-            depthProfile = mockDepthEstimator.currentProfile(),
-            snapshot = pipelineCoordinator.getLatestSnapshot()
+            runState = AppPipelineSession.pipelineCoordinator.getRunState(),
+            mode = AppPipelineSession.pipelineCoordinator.getMode(),
+            environmentMode = AppPipelineSession.pipelineCoordinator.getEnvironmentMode(),
+            fgsStatus = AppPipelineSession.fgsStatus,
+            cameraTelemetry = AppPipelineSession.latestCameraTelemetry,
+            npuSpikeRunning = npuSpikeRunning,
+            npuSpikeReport = lastNpuSpikeReport,
+            dropFolderPath = npuSpikeRunner.getExternalModelsDir().absolutePath,
+            detectorName = AppPipelineSession.mockDetector.detectorName,
+            depthName = AppPipelineSession.mockDepthEstimator.estimatorName,
+            detectionScenario = AppPipelineSession.mockDetector.currentScenario(),
+            depthProfile = AppPipelineSession.mockDepthEstimator.currentProfile(),
+            snapshot = AppPipelineSession.pipelineCoordinator.getLatestSnapshot()
         )
 
         binding.tvAppStatus.text = state.appStatusText
+        binding.tvFgsStatus.text = state.fgsStatusText
         binding.tvCameraStatus.text = state.cameraStatusText
+        binding.tvNpuSpikeStatus.text = state.npuSpikeStatusText
         binding.tvDetectorStatus.text = state.detectorStatusText
         binding.tvDepthStatus.text = state.depthStatusText
         binding.tvContractsStatus.text = state.modeAndContractsText
@@ -236,8 +274,10 @@ class MainActivity : AppCompatActivity() {
         binding.tvSyncStatus.text = state.syncStatusText
         binding.tvDetectedObjects.text = state.detectedObjectsText
         binding.tvMockDepth.text = state.mockDepthText
-        binding.btnToggleCamera.text = state.toggleCameraButtonText
+        binding.btnToggleCamera.text = state.toggleFgsCameraButtonText
         binding.btnToggleOfflineMock.text = state.toggleOfflineMockButtonText
+        binding.btnRunNpuSpike.isEnabled = state.runNpuSpikeButtonEnabled
+        binding.btnRunNpuSpike.text = state.runNpuSpikeButtonText
     }
 
     companion object {

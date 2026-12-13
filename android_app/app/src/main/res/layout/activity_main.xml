@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Giao diện kiểm thử tối giản (TV3 - Ngày 2 / Thứ 3): CameraX Portrait PreviewView + trạng thái FPS/1x + Contracts v1.0 + Mock. -->
+<!-- Giao diện kiểm thử (TV3 - Ngày 3 / Thứ 4): PreviewView + Foreground Service + LiteRT NPU Spike + Contracts v1.0 + Mock. -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -12,7 +12,7 @@
         android:orientation="vertical"
         android:padding="14dp">
 
-        <!-- Banner cảnh báo bắt buộc: dữ liệu giả lập, không dùng di chuyển thật -->
+        <!-- Banner cảnh báo bắt buộc -->
         <TextView
             android:id="@+id/tvSafetyBanner"
             android:layout_width="match_parent"
@@ -28,11 +28,11 @@
         <androidx.camera.view.PreviewView
             android:id="@+id/previewView"
             android:layout_width="match_parent"
-            android:layout_height="220dp"
+            android:layout_height="200dp"
             android:layout_marginTop="10dp"
             android:background="#000000" />
 
-        <!-- Hàng nút điều khiển 1: CameraX & Mock Offline -->
+        <!-- Hàng nút điều khiển 1: Camera Foreground Service & NPU Spike (Ưu tiên #1 Thứ 4) -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -45,42 +45,42 @@
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="6dp"
                 android:layout_weight="1"
-                android:text="Bật CameraX 1x" />
+                android:text="Bật Camera FGS (Nền)" />
+
+            <Button
+                android:id="@+id/btnRunNpuSpike"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:text="Chạy NPU Spike (Gate 1)" />
+        </LinearLayout>
+
+        <!-- Hàng nút điều khiển 2: Mock Offline & Step 1 frame -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:orientation="horizontal">
 
             <Button
                 android:id="@+id/btnToggleOfflineMock"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
+                android:layout_marginEnd="6dp"
                 android:layout_weight="1"
                 android:text="Chạy Mock Offline" />
-        </LinearLayout>
-
-        <!-- Hàng nút điều khiển 2: Step 1 frame & Đổi EnvironmentMode -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:orientation="horizontal">
 
             <Button
                 android:id="@+id/btnStepFrame"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="6dp"
-                android:layout_weight="1"
-                android:text="@string/btn_step_frame" />
-
-            <Button
-                android:id="@+id/btnCycleEnvMode"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
                 android:layout_marginStart="6dp"
                 android:layout_weight="1"
-                android:text="@string/btn_cycle_env_mode" />
+                android:text="@string/btn_step_frame" />
         </LinearLayout>
 
-        <!-- Hàng nút điều khiển 3: Đổi kịch bản Mock Detector & Mock Depth -->
+        <!-- Hàng nút điều khiển 3: Đổi Mode & kịch bản Mock -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -88,23 +88,88 @@
             android:orientation="horizontal">
 
             <Button
+                android:id="@+id/btnCycleEnvMode"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1"
+                android:text="@string/btn_cycle_env_mode"
+                android:textSize="11sp" />
+
+            <Button
                 android:id="@+id/btnCycleDetectorScenario"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="6dp"
+                android:layout_marginHorizontal="4dp"
                 android:layout_weight="1"
-                android:text="@string/btn_cycle_detector" />
+                android:text="@string/btn_cycle_detector"
+                android:textSize="11sp" />
 
             <Button
                 android:id="@+id/btnCycleDepthProfile"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
+                android:layout_marginStart="4dp"
                 android:layout_weight="1"
-                android:text="@string/btn_cycle_depth" />
+                android:text="@string/btn_cycle_depth"
+                android:textSize="11sp" />
         </LinearLayout>
 
-        <!-- Khối 1: Thông số CameraX -->
+        <!-- Khối 1: Foreground Service (Chạy nền CameraX) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@color/bg_card"
+            android:orientation="vertical"
+            android:padding="12dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/section_fgs"
+                android:textColor="@color/text_primary"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvFgsStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:fontFamily="monospace"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <!-- Khối 2: NPU Spike LiteRT Depth Benchmark -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@color/bg_card"
+            android:orientation="vertical"
+            android:padding="12dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/section_npu_spike"
+                android:textColor="@color/text_primary"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvNpuSpikeStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:fontFamily="monospace"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <!-- Khối 3: Thông số CameraX -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -131,7 +196,7 @@
                 android:textSize="12sp" />
         </LinearLayout>
 
-        <!-- Khối 2: Trạng thái App, Mock Detector, Mock Depth, Contracts -->
+        <!-- Khối 4: Trạng thái App & Contracts -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -181,7 +246,7 @@
                 android:textSize="13sp" />
         </LinearLayout>
 
-        <!-- Khối 3: Frame ID, Timestamp & Thời gian từng bước -->
+        <!-- Khối 5: Frame ID, Timestamp & Thời gian từng bước -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -233,7 +298,7 @@
                 android:textSize="13sp" />
         </LinearLayout>
 
-        <!-- Khối 4: Danh sách vật thể giả lập -->
+        <!-- Khối 6: Danh sách vật thể giả lập -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -260,7 +325,7 @@
                 android:textSize="12sp" />
         </LinearLayout>
 
-        <!-- Khối 5: Khoảng cách giả lập (MOCK) -->
+        <!-- Khối 7: Khoảng cách giả lập (MOCK) -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

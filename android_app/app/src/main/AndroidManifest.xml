@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Khai báo ứng dụng Android (TV3 - Ngày 2 / Thứ 3): bổ sung quyền CAMERA và khóa Portrait cho CameraX 1x.
-     Chưa khai báo Foreground Service hay quyền Audio/Vibrate (thuộc Thứ 4 trở đi). -->
+<!-- Khai báo ứng dụng Android (TV3 - Ngày 3 / Thứ 4):
+     - Quyền CAMERA + khóa Portrait cho CameraX 1x.
+     - Quyền FOREGROUND_SERVICE, FOREGROUND_SERVICE_CAMERA và POST_NOTIFICATIONS cho CameraForegroundService
+       giữ camera hoạt động ổn định khi thiết bị nằm trong túi đeo ngực. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-feature
@@ -8,12 +10,16 @@
         android:required="true" />
 
     <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:allowBackup="false"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.BlindNavAssist">
+
         <activity
             android:name=".ui.MainActivity"
             android:exported="true"
@@ -23,6 +29,12 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Foreground Service chuyên dụng cho CameraX khi chạy nền / khóa màn hình trong túi đeo -->
+        <service
+            android:name=".service.CameraForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="camera" />
     </application>
 
 </manifest>

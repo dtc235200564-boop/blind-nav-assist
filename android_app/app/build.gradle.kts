@@ -1,4 +1,4 @@
-// Cấu hình build cho module :app (TV3 - Ngày 2 / Thứ 3: App khung + Contracts v1.0 + CameraX 30 FPS 1x).
+// Cấu hình build cho module :app (TV3 - Ngày 3 / Thứ 4: CameraX + Foreground Service + LiteRT NPU Spike).
 // Sử dụng compileSdk = 37 và buildToolsVersion = 36.0.0 khớp với Android SDK đang cài trên máy.
 plugins {
     alias(libs.plugins.android.application)
@@ -14,7 +14,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = 1
-        versionName = "0.2.0-day2-camerax"
+        versionName = "0.3.0-day3-fgs-npuspike"
     }
 
     buildTypes {
@@ -36,6 +36,11 @@ android {
         viewBinding = true
     }
 
+    // Không nén file .tflite trong assets để LiteRT mmap trực tiếp, giảm RAM và độ trễ khởi tạo.
+    androidResources {
+        noCompress += "tflite"
+    }
+
     testOptions {
         unitTests.isReturnDefaultValues = true
     }
@@ -53,6 +58,14 @@ dependencies {
     implementation(libs.androidx.camera.camera2)
     implementation(libs.androidx.camera.lifecycle)
     implementation(libs.androidx.camera.view)
+
+    // Foreground Service (Ngày 3 / Thứ 4): gắn vòng đời CameraX vào Service để chạy nền trong túi đeo
+    implementation(libs.androidx.lifecycle.service)
+
+    // LiteRT + GPU Delegate (Ngày 3 / Thứ 4): NPU Spike đo P50/P95 (L ≤ 150 ms) cho Depth
+    implementation(libs.litert)
+    implementation(libs.litert.gpu)
+    implementation(libs.litert.gpu.api)
 
     testImplementation(libs.junit)
 }

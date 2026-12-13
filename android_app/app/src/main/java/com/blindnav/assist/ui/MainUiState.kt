@@ -1,13 +1,16 @@
 package com.blindnav.assist.ui
 
 /**
- * Mô hình trạng thái giao diện tối giản cho màn hình kiểm thử Ngày 2 / Thứ 3 (TV3):
- * hiển thị CameraX 30 FPS 1x Portrait, kết nối `contracts/` v1.0, log mốc `elapsedRealtimeNanos`
- * từng bước, Mock Detector và Mock Depth.
+ * Mô hình trạng thái giao diện kiểm thử Ngày 3 / Thứ 4 (TV3):
+ * - CameraX Portrait 30 FPS 1x `KEEP_ONLY_LATEST` chạy bên trong `CameraForegroundService` (hỗ trợ chạy nền trong túi).
+ * - Bộ đo NPU Spike LiteRT (`P50 / P95 L ≤ 150 ms`, kiểm tra fallback CPU) sẵn sàng đón file `.tflite` từ TV2.
+ * - Pipeline end-to-end nối `contracts/` v1.0 + Mock Detector + Mock Depth + log `elapsedRealtimeNanos`.
  */
 data class MainUiState(
     val appStatusText: String,
+    val fgsStatusText: String,
     val cameraStatusText: String,
+    val npuSpikeStatusText: String,
     val detectorStatusText: String,
     val depthStatusText: String,
     val modeAndContractsText: String,
@@ -17,6 +20,8 @@ data class MainUiState(
     val syncStatusText: String,
     val detectedObjectsText: String,
     val mockDepthText: String,
-    val toggleCameraButtonText: String,
-    val toggleOfflineMockButtonText: String
+    val toggleFgsCameraButtonText: String,
+    val toggleOfflineMockButtonText: String,
+    val runNpuSpikeButtonEnabled: Boolean,
+    val runNpuSpikeButtonText: String
 )

@@ -1,13 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Chuỗi hiển thị tiếng Việt cho giao diện kiểm thử Ngày 2 / Thứ 3 (TV3): CameraX 1x Portrait + Contracts v1.0 + Mock. -->
+<!-- Chuỗi hiển thị tiếng Việt cho giao diện kiểm thử Ngày 3 / Thứ 4 (TV3): Foreground Service + LiteRT NPU Spike + CameraX. -->
 <resources>
-    <string name="app_name">BlindNav Assist (Day 2 CameraX + Mock)</string>
-    <string name="mock_safety_banner">CẢNH BÁO: ỨNG DỤNG ĐANG CHẠY DỮ LIỆU GIẢ LẬP (MOCK) KÈM CAMERAX THỬ NGHIỆM. KHÔNG SỬ DỤNG ĐỂ HỖ TRỢ DI CHUYỂN THỰC TẾ.</string>
-    <string name="section_camera">1. CameraX Portrait (30 FPS, 1x, KEEP_ONLY_LATEST)</string>
-    <string name="section_status">2. Trạng thái hệ thống &amp; Contracts TV4 v1.0</string>
-    <string name="section_clock">3. Đồng bộ Frame ID &amp; elapsedRealtimeNanos từng bước</string>
-    <string name="section_objects">4. Vật thể giả lập (Mock Detector)</string>
-    <string name="section_depth">5. Khoảng cách giả lập theo mét (Mock Depth)</string>
+    <string name="app_name">BlindNav Assist (Day 3 FGS + NPU Spike)</string>
+    <string name="mock_safety_banner">CẢNH BÁO: ỨNG DỤNG ĐANG CHẠY DỮ LIỆU GIẢ LẬP (MOCK) KÈM CAMERAX FOREGROUND SERVICE &amp; NPU SPIKE. KHÔNG SỬ DỤNG ĐỂ HỖ TRỢ DI CHUYỂN THỰC TẾ.</string>
+    <string name="section_fgs">1. Foreground Service (Chạy nền CameraX trong túi đeo)</string>
+    <string name="section_npu_spike">2. NPU Spike — Đo P50/P95 Depth LiteRT (Gate 1: L ≤ 150 ms)</string>
+    <string name="section_camera">3. CameraX Portrait (30 FPS, 1x, KEEP_ONLY_LATEST)</string>
+    <string name="section_status">4. Trạng thái hệ thống &amp; Contracts TV4 v1.0</string>
+    <string name="section_clock">5. Đồng bộ Frame ID &amp; elapsedRealtimeNanos từng bước</string>
+    <string name="section_objects">6. Vật thể giả lập (Mock Detector)</string>
+    <string name="section_depth">7. Khoảng cách giả lập theo mét (Mock Depth)</string>
     <string name="btn_step_frame">Chạy 1 Frame</string>
     <string name="btn_cycle_env_mode">Đổi Mode (In/Out)</string>
     <string name="btn_cycle_detector">Đổi kịch bản Vật thể</string>

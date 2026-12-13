@@ -1,6 +1,7 @@
 package com.blindnav.assist.ui
 
-import com.blindnav.assist.camera.CameraStatus
+import com.blindnav.assist.benchmark.BenchmarkStats
+import com.blindnav.assist.benchmark.NpuSpikeRunReport
 import com.blindnav.assist.camera.CameraTelemetry
 import com.blindnav.assist.contract.EnvironmentMode
 import com.blindnav.assist.contract.Mode
@@ -9,11 +10,11 @@ import com.blindnav.assist.mock.depth.MockDepthProfile
 import com.blindnav.assist.mock.detector.MockDetectionScenario
 import com.blindnav.assist.pipeline.MockPipelineSnapshot
 import com.blindnav.assist.pipeline.PipelineRunState
+import com.blindnav.assist.service.ForegroundServiceStatus
 import java.util.Locale
 
 /**
- * Bộ chuyển đổi dữ liệu từ [CameraTelemetry] + [MockPipelineSnapshot] sang [MainUiState].
- * Tách logic định dạng khỏi [MainActivity] để giữ Activity sạch và dễ bảo trì.
+ * Bộ chuyển đổi trạng thái runtime sang văn bản hiển thị [MainUiState] cho màn hình kiểm thử Ngày 3 / Thứ 4.
  */
 object MainUiFormatter {
 
@@ -21,25 +22,41 @@ object MainUiFormatter {
         runState: PipelineRunState,
         mode: Mode,
         environmentMode: EnvironmentMode,
+        fgsStatus: ForegroundServiceStatus,
         cameraTelemetry: CameraTelemetry,
+        npuSpikeRunning: Boolean,
+        npuSpikeReport: NpuSpikeRunReport?,
+        dropFolderPath: String,
         detectorName: String,
         depthName: String,
         detectionScenario: MockDetectionScenario,
         depthProfile: MockDepthProfile,
         snapshot: MockPipelineSnapshot?
     ): MainUiState {
-        val toggleCameraLabel = if (cameraTelemetry.status == CameraStatus.STREAMING ||
-            cameraTelemetry.status == CameraStatus.STARTING
-        ) {
-            "Dừng CameraX"
+        val toggleFgsLabel = if (fgsStatus.isRunning) {
+            "Dừng Camera FGS"
         } else {
-            "Bật CameraX 1x"
+            "Bật Camera FGS (Nền)"
         }
 
         val toggleOfflineLabel = if (runState == PipelineRunState.RUNNING) {
             "Dừng Mock Offline"
         } else {
             "Chạy Mock Offline"
+        }
+
+        val fgsText = buildString {
+            append("Foreground Service (type=camera): ")
+            append(if (fgsStatus.isRunning) "ĐANG CHẠY (ACTIVE)" else "ĐÃ DỪNG")
+            append("\n")
+            append("Tổng khung FGS: ${fgsStatus.totalFgsFrames} | Khung thu khi chạy nền/túi: ${fgsStatus.backgroundFrames}\n")
+            append("UI foreground=${fgsStatus.isUiForeground} | Màn hình bật=${fgsStatus.screenInteractive}")
+            if (fgsStatus.lastHeartbeatNs > 0L) {
+                append("\nHeartbeat cuối: ${fgsStatus.lastHeartbeatNs} ns")
+            }
+            if (!fgsStatus.lastError.isNullOrBlank()) {
+                append("\nLỗi FGS: ${fgsStatus.lastError}")
+            }
         }
 
         val cameraText = buildString {
@@ -56,11 +73,12 @@ object MainUiFormatter {
             append(
                 String.format(
                     Locale.US,
-                    "Ảnh: %dx%d rot=%d° (YUV_420_888) | Ống kính: 1x (zoom=%.2f)\n",
+                    "Ảnh: %dx%d rot=%d° (YUV_420_888) | Ống kính: 1x (zoom=%.2f) | Preview=%s\n",
                     cameraTelemetry.width,
                     cameraTelemetry.height,
                     cameraTelemetry.rotationDeg,
-                    cameraTelemetry.zoomRatio
+                    cameraTelemetry.zoomRatio,
+                    cameraTelemetry.hasPreviewSurface
                 )
             )
             append("Backpressure: ${cameraTelemetry.backpressureStrategy}\n")
@@ -70,29 +88,62 @@ object MainUiFormatter {
             }
         }
 
+        val npuText = when {
+            npuSpikeRunning -> "Đang chạy LiteRT NPU Spike (Warmup + 30 lượt đo P50/P95)..."
+            npuSpikeReport == null -> buildString {
+                append("Sẵn sàng chạy LiteRT NPU Spike (Gate 1: L_P95 ≤ 150 ms).\n")
+                append("Đang chờ TV2 bàn giao file .tflite (Depth-Anything-V2-Metric-S 308px / YOLO26n-depth 384|512px).\n")
+                append("Thư mục nạp model qua adb push:\n$dropFolderPath")
+            }
+
+            npuSpikeReport.discoveredModels.isEmpty() -> buildString {
+                append("Thiết bị: ${npuSpikeReport.deviceSummary}\n")
+                append("Hỗ trợ LiteRT GPU Delegate: ${if (npuSpikeReport.gpuDelegateSupportedByDevice) "CÓ" else "KHÔNG (sẽ fallback CPU)"}\n")
+                append("Kết quả quét: CHƯA TÌM THẤY file .tflite nào (không giả lập số liệu Gate 1).\n")
+                append("Hướng dẫn: đẩy file .tflite của TV2 vào:\n${npuSpikeReport.dropFolderPath}\nrồi bấm 'Chạy NPU Spike (Gate 1)'.")
+            }
+
+            else -> buildString {
+                append("Thiết bị: ${npuSpikeReport.deviceSummary}\n")
+                append("GPU Delegate thiết bị: ${if (npuSpikeReport.gpuDelegateSupportedByDevice) "CÓ" else "KHÔNG"}\n")
+                npuSpikeReport.results.forEach { result ->
+                    append("\n• ${BenchmarkStats.formatSummary(result)}")
+                }
+                if (!npuSpikeReport.savedReportPath.isNullOrBlank()) {
+                    append("\n\nĐã lưu báo cáo: ${npuSpikeReport.savedReportPath}")
+                }
+            }
+        }
+
         val detectorStatus = "READY [MOCK] • $detectorName\nKịch bản: ${detectionScenario.displayName}"
         val depthStatus = "READY [MOCK] • $depthName\nCấu hình: ${depthProfile.displayName}"
         val contractsStatus = buildString {
             append("Contract FramePacket.mode: ${environmentMode.name} (staging Mode: ${mode.name})\n")
             append("Đã nối contracts/ TV4 v${Tv4ContractCompatibility.TV4_SCHEMA_VERSION}: FramePacket + SpatialObject + HazardAlert\n")
-            append("IMU: placeholder (0°, 0°) — chờ tích hợp cảm biến IMU thật ở Thứ 5")
+            append("IMU: placeholder (0°, 0°) — sẽ tích hợp IMU + Gait LPF ở Thứ 5")
         }
+
+        val spikeBtnText = if (npuSpikeRunning) "Đang đo NPU Spike..." else "Chạy NPU Spike (Gate 1)"
 
         if (snapshot == null) {
             return MainUiState(
                 appStatusText = runState.label,
+                fgsStatusText = fgsText,
                 cameraStatusText = cameraText,
+                npuSpikeStatusText = npuText,
                 detectorStatusText = detectorStatus,
                 depthStatusText = depthStatus,
                 modeAndContractsText = contractsStatus,
-                frameIdText = "Chưa có khung hình (bật CameraX 1x hoặc nhấn 'Chạy 1 Frame')",
+                frameIdText = "Chưa có khung hình",
                 timestampNsText = "Nguồn đồng hồ: SystemClock.elapsedRealtimeNanos()",
                 stepTimingText = "Chưa đo thời gian từng bước",
                 syncStatusText = "Chưa kiểm tra",
                 detectedObjectsText = "Chưa có dữ liệu vật thể giả lập.",
                 mockDepthText = "[MOCK] Chưa có dữ liệu khoảng cách giả lập.",
-                toggleCameraButtonText = toggleCameraLabel,
-                toggleOfflineMockButtonText = toggleOfflineLabel
+                toggleFgsCameraButtonText = toggleFgsLabel,
+                toggleOfflineMockButtonText = toggleOfflineLabel,
+                runNpuSpikeButtonEnabled = !npuSpikeRunning,
+                runNpuSpikeButtonText = spikeBtnText
             )
         }
 
@@ -183,7 +234,9 @@ object MainUiFormatter {
 
         return MainUiState(
             appStatusText = "${runState.label} • Nguồn: ${snapshot.sourceType.label}",
+            fgsStatusText = fgsText,
             cameraStatusText = cameraText,
+            npuSpikeStatusText = npuText,
             detectorStatusText = detectorStatus,
             depthStatusText = depthStatus,
             modeAndContractsText = contractsStatus,
@@ -193,8 +246,10 @@ object MainUiFormatter {
             syncStatusText = syncText,
             detectedObjectsText = objectsFormatted,
             mockDepthText = depthFormatted,
-            toggleCameraButtonText = toggleCameraLabel,
-            toggleOfflineMockButtonText = toggleOfflineLabel
+            toggleFgsCameraButtonText = toggleFgsLabel,
+            toggleOfflineMockButtonText = toggleOfflineLabel,
+            runNpuSpikeButtonEnabled = !npuSpikeRunning,
+            runNpuSpikeButtonText = spikeBtnText
         )
     }
 }

@@ -1,5 +1,5 @@
 # Danh mục phiên bản phụ thuộc cho ứng dụng Android (TV3 - Tuần 1)
-# Ngày 1: App khung + Mock; Ngày 2 (Thứ 3): bổ sung CameraX Portrait 30 FPS 1x KEEP_ONLY_LATEST.
+# Ngày 1: App khung + Mock; Ngày 2 (Thứ 3): CameraX; Ngày 3 (Thứ 4): Foreground Service + LiteRT NPU Spike.
 
 [versions]
 agp = "9.4.1"
@@ -9,6 +9,8 @@ material = "1.14.0"
 activity = "1.13.0"
 constraintlayout = "2.2.2"
 camerax = "1.4.2"
+lifecycle = "2.10.0"
+litert = "1.4.2"
 junit = "4.13.2"
 
 [libraries]
@@ -21,6 +23,10 @@ androidx-camera-core = { group = "androidx.camera", name = "camera-core", versio
 androidx-camera-camera2 = { group = "androidx.camera", name = "camera-camera2", version.ref = "camerax" }
 androidx-camera-lifecycle = { group = "androidx.camera", name = "camera-lifecycle", version.ref = "camerax" }
 androidx-camera-view = { group = "androidx.camera", name = "camera-view", version.ref = "camerax" }
+androidx-lifecycle-service = { group = "androidx.lifecycle", name = "lifecycle-service", version.ref = "lifecycle" }
+litert = { group = "com.google.ai.edge.litert", name = "litert", version.ref = "litert" }
+litert-gpu = { group = "com.google.ai.edge.litert", name = "litert-gpu", version.ref = "litert" }
+litert-gpu-api = { group = "com.google.ai.edge.litert", name = "litert-gpu-api", version.ref = "litert" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 
 [plugins]
