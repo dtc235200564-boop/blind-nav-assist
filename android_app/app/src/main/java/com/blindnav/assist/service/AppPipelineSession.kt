@@ -54,9 +54,15 @@ object AppPipelineSession {
     private var previewRef: WeakReference<PreviewView>? = null
     private var previewAttachCallback: ((PreviewView?) -> Unit)? = null
     private var uiListener: (() -> Unit)? = null
+    private var imuObserver: ((ImuTelemetry) -> Unit)? = null
 
     fun setUiListener(listener: (() -> Unit)?) {
         uiListener = listener
+    }
+
+    /** Cho phép Voice Onboarding nhận mẫu IMU đã lọc Gait LPF theo thời gian thực. */
+    fun setImuObserver(observer: ((ImuTelemetry) -> Unit)?) {
+        imuObserver = observer
     }
 
     fun registerServicePreviewHandler(handler: ((PreviewView?) -> Unit)?) {
@@ -95,6 +101,7 @@ object AppPipelineSession {
                 isPlaceholder = !telemetry.active || telemetry.sampleCount == 0L
             )
         )
+        imuObserver?.invoke(telemetry)
         notifyUi()
     }
 

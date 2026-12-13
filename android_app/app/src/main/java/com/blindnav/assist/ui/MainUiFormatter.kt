@@ -10,6 +10,7 @@ import com.blindnav.assist.ml.YoloBenchmarkReport
 import com.blindnav.assist.ml.YoloBenchmarkRunner
 import com.blindnav.assist.mock.depth.MockDepthProfile
 import com.blindnav.assist.mock.detector.MockDetectionScenario
+import com.blindnav.assist.onboarding.VoiceOnboardingState
 import com.blindnav.assist.pipeline.MockPipelineSnapshot
 import com.blindnav.assist.pipeline.PipelineRunState
 import com.blindnav.assist.sensor.ImuTelemetry
@@ -17,7 +18,7 @@ import com.blindnav.assist.service.ForegroundServiceStatus
 import java.util.Locale
 
 /**
- * Bộ chuyển đổi trạng thái runtime sang [MainUiState] cho màn hình kiểm thử Ngày 4 / Thứ 5 (TV3).
+ * Bộ chuyển đổi trạng thái runtime sang [MainUiState] cho màn hình kiểm thử Ngày 5 / Thứ 6 (TV3).
  */
 object MainUiFormatter {
 
@@ -25,6 +26,7 @@ object MainUiFormatter {
         runState: PipelineRunState,
         mode: Mode,
         environmentMode: EnvironmentMode,
+        onboardingState: VoiceOnboardingState,
         imuTelemetry: ImuTelemetry,
         yoloBenchRunning: Boolean,
         yoloBenchReport: YoloBenchmarkReport?,
@@ -49,6 +51,37 @@ object MainUiFormatter {
             "Dừng Mock Offline"
         } else {
             "Chạy Mock Offline"
+        }
+
+        val toggleOnboardingLabel = if (onboardingState.alignmentActive) {
+            "Dừng căn góc giọng nói"
+        } else {
+            "Bắt đầu căn góc bằng giọng nói"
+        }
+
+        val profile = onboardingState.bodyProfile
+        val onboardingText = buildString {
+            append("TTS: ${onboardingState.ttsLanguageNote}\n")
+            append(
+                String.format(
+                    Locale.US,
+                    "Chiều cao H_user = %.1f cm (%.2f m)\n" +
+                        "→ h_cam  = 0.74 × H = %.3f m (%.1f cm)\n" +
+                        "→ L_step = 0.415 × H = %.3f m (%.1f cm)\n",
+                    profile.heightCm,
+                    profile.heightMeters,
+                    profile.hCamMeters,
+                    profile.hCamCm,
+                    profile.lStepMeters,
+                    profile.lStepCm
+                )
+            )
+            append("Trạng thái căn góc: ${onboardingState.guidanceState.shortLabel}")
+            if (onboardingState.alignmentActive && onboardingState.holdElapsedMs > 0L) {
+                append(" (${onboardingState.holdElapsedMs}/${onboardingState.holdRequiredMs} ms)")
+            }
+            append("\nĐã hoàn tất căn góc: ${if (onboardingState.alignmentCompleted) "CÓ (ĐẠT)" else "Chưa"}\n")
+            append("Câu TTS gần nhất: \"${onboardingState.lastSpokenMessage}\"")
         }
 
         val imuText = buildString {
@@ -91,7 +124,7 @@ object MainUiFormatter {
             yoloBenchReport.discoveredYoloModels.isEmpty() -> buildString {
                 append("Thiết bị: ${yoloBenchReport.deviceSummary}\n")
                 append("Kết quả quét: CHƯA TÌM THẤY file yolo*.tflite (không giả lập số FPS).\n")
-                append("Đẩy file của TV1 vào:\n${yoloBenchReport.dropFolderPath}\nrồi bấm 'Đo FPS YOLO (416/512)'.")
+                append("Đẩy file của TV1 vào:\n${yoloBenchReport.dropFolderPath}")
             }
 
             else -> buildString {
@@ -192,6 +225,8 @@ object MainUiFormatter {
         if (snapshot == null) {
             return MainUiState(
                 appStatusText = runState.label,
+                onboardingStatusText = onboardingText,
+                toggleOnboardingButtonText = toggleOnboardingLabel,
                 imuStatusText = imuText,
                 yoloBenchStatusText = yoloText,
                 fgsStatusText = fgsText,
@@ -302,6 +337,8 @@ object MainUiFormatter {
 
         return MainUiState(
             appStatusText = "${runState.label} • Nguồn: ${snapshot.sourceType.label}",
+            onboardingStatusText = onboardingText,
+            toggleOnboardingButtonText = toggleOnboardingLabel,
             imuStatusText = imuText,
             yoloBenchStatusText = yoloText,
             fgsStatusText = fgsText,

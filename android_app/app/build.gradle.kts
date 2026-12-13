@@ -1,4 +1,4 @@
-// Cấu hình build cho module :app (TV3 - Ngày 4 / Thứ 5: CameraX FGS + IMU Gait LPF + YOLO26n COCO Benchmark + NPU Spike).
+// Cấu hình build cho module :app (TV3 - Ngày 5 / Thứ 6: Voice Onboarding + IMU Gait LPF + YOLO26n + CameraX FGS + NPU Spike).
 // Sử dụng compileSdk = 37 và buildToolsVersion = 36.0.0 khớp với Android SDK đang cài trên máy.
 plugins {
     alias(libs.plugins.android.application)
@@ -14,7 +14,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = 1
-        versionName = "0.4.0-day4-imu-yolo"
+        versionName = "0.5.0-day5-onboarding"
     }
 
     buildTypes {

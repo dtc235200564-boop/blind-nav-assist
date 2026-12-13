@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Giao diện kiểm thử (TV3 - Ngày 4 / Thứ 5): PreviewView + IMU Gait LPF + YOLO 416/512 Bench + FGS + NPU Spike + Mock. -->
+<!-- Giao diện kiểm thử (TV3 - Ngày 5 / Thứ 6): PreviewView + Voice Onboarding + IMU + YOLO + FGS + NPU Spike + Mock. -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -28,11 +28,103 @@
         <androidx.camera.view.PreviewView
             android:id="@+id/previewView"
             android:layout_width="match_parent"
-            android:layout_height="190dp"
+            android:layout_height="180dp"
             android:layout_marginTop="10dp"
             android:background="#000000" />
 
-        <!-- Hàng nút 1: Camera FGS & Mock Offline -->
+        <!-- Khối 1: Voice Onboarding (Thứ 6 — Eyes-Free) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@color/bg_card"
+            android:orientation="vertical"
+            android:padding="12dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/section_onboarding"
+                android:textColor="@color/text_primary"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <!-- Nhập chiều cao H_user: nút -1 / ô nhập / nút +1 / Lưu -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btnHeightMinus"
+                    android:layout_width="48dp"
+                    android:layout_height="wrap_content"
+                    android:contentDescription="Giảm chiều cao 1 xăng ti mét"
+                    android:text="-1" />
+
+                <EditText
+                    android:id="@+id/etHeightCm"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginHorizontal="6dp"
+                    android:layout_weight="1"
+                    android:hint="@string/hint_height_cm"
+                    android:inputType="numberDecimal"
+                    android:minHeight="48dp"
+                    android:text="169" />
+
+                <Button
+                    android:id="@+id/btnHeightPlus"
+                    android:layout_width="48dp"
+                    android:layout_height="wrap_content"
+                    android:contentDescription="Tăng chiều cao 1 xăng ti mét"
+                    android:text="+1" />
+
+                <Button
+                    android:id="@+id/btnSaveHeight"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:text="Lưu" />
+            </LinearLayout>
+
+            <!-- Nút giọng nói: Nói chiều cao & Căn góc bằng giọng nói -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btnSpeakHeight"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="6dp"
+                    android:layout_weight="1"
+                    android:text="Nói chiều cao" />
+
+                <Button
+                    android:id="@+id/btnToggleOnboarding"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:layout_weight="1.3"
+                    android:text="Bắt đầu căn góc bằng giọng nói" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tvOnboardingStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:fontFamily="monospace"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <!-- Hàng nút điều khiển hệ thống -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -56,7 +148,6 @@
                 android:text="Chạy Mock Offline" />
         </LinearLayout>
 
-        <!-- Hàng nút 2: Benchmark YOLO26n (416 vs 512) & NPU Spike Depth -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -80,7 +171,6 @@
                 android:text="NPU Spike Depth" />
         </LinearLayout>
 
-        <!-- Hàng nút 3: Step 1 frame & Đổi cấu hình Mock -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -124,7 +214,7 @@
                 android:textSize="11sp" />
         </LinearLayout>
 
-        <!-- Khối 1: IMU + Gait LPF (Thứ 5) -->
+        <!-- Khối 2: IMU + Gait LPF -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -151,7 +241,7 @@
                 android:textSize="12sp" />
         </LinearLayout>
 
-        <!-- Khối 2: YOLO26n COCO 416 vs 512 Benchmark (Thứ 5) -->
+        <!-- Khối 3: YOLO26n COCO 416 vs 512 Benchmark -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -178,7 +268,7 @@
                 android:textSize="12sp" />
         </LinearLayout>
 
-        <!-- Khối 3: Foreground Service -->
+        <!-- Khối 4: Foreground Service -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -205,7 +295,7 @@
                 android:textSize="12sp" />
         </LinearLayout>
 
-        <!-- Khối 4: NPU Spike LiteRT Depth -->
+        <!-- Khối 5: NPU Spike LiteRT Depth -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -232,7 +322,7 @@
                 android:textSize="12sp" />
         </LinearLayout>
 
-        <!-- Khối 5: Thông số CameraX -->
+        <!-- Khối 6: Thông số CameraX -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -259,7 +349,7 @@
                 android:textSize="12sp" />
         </LinearLayout>
 
-        <!-- Khối 6: Trạng thái App & Contracts -->
+        <!-- Khối 7: Trạng thái App & Contracts -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -309,7 +399,7 @@
                 android:textSize="13sp" />
         </LinearLayout>
 
-        <!-- Khối 7: Frame ID & elapsedRealtimeNanos -->
+        <!-- Khối 8: Frame ID & elapsedRealtimeNanos -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -361,7 +451,7 @@
                 android:textSize="13sp" />
         </LinearLayout>
 
-        <!-- Khối 8: Vật thể giả lập -->
+        <!-- Khối 9: Vật thể giả lập -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -388,7 +478,7 @@
                 android:textSize="12sp" />
         </LinearLayout>
 
-        <!-- Khối 9: Khoảng cách giả lập (MOCK) -->
+        <!-- Khối 10: Khoảng cách giả lập (MOCK) -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

@@ -1,11 +1,14 @@
 package com.blindnav.assist.ui
 
 import android.Manifest
+import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.speech.RecognizerIntent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -16,27 +19,32 @@ import com.blindnav.assist.camera.CameraTelemetry
 import com.blindnav.assist.databinding.ActivityMainBinding
 import com.blindnav.assist.ml.YoloBenchmarkReport
 import com.blindnav.assist.ml.YoloBenchmarkRunner
+import com.blindnav.assist.onboarding.VoiceHeightParser
+import com.blindnav.assist.onboarding.VoiceOnboardingController
 import com.blindnav.assist.pipeline.PipelineRunState
 import com.blindnav.assist.sensor.ImuSensorController
 import com.blindnav.assist.service.AppPipelineSession
 import com.blindnav.assist.service.CameraForegroundService
+import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 /**
- * Màn hình kiểm thử của ứng dụng khung Android (TV3 - Ngày 4 / Thứ 5).
+ * Màn hình kiểm thử của ứng dụng khung Android (TV3 - Ngày 5 / Thứ 6).
  *
- * Bổ sung Ngày 4:
- * - Đọc IMU (`pitch`, `roll`) + lọc nhịp bước (Gait LPF 1.5 Hz) chạy cả trong `CameraForegroundService`
- *   lẫn fallback ngay trên UI nếu chưa bật FGS.
- * - Nút chạy benchmark so sánh FPS `yolo26n_coco_416_fp32.tflite` vs `yolo26n_coco_512_fp32.tflite`
- *   (NCHW `[1,3,H,W]` + Output `[1,84,N]` + NMS 6 lớp COCO).
+ * Bổ sung Ngày 5:
+ * - **Voice Onboarding (không cần nhìn màn hình)**:
+ *   - Nhập chiều cao `H_user` bằng giọng nói (`RecognizerIntent`), nút ±1 cm hoặc ô nhập,
+ *     tự tính & lưu `h_cam = 0.74·H`, `L_step = 0.415·H` và đọc xác nhận qua TTS tiếng Việt.
+ *   - Đọc IMU theo thời gian thực hướng dẫn chỉnh góc máy về `pitch 10° ± 2°`, `|roll| ≤ 5°`
+ *     và yêu cầu giữ yên 2 giây trước khi xác nhận hoàn tất.
  */
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
     private lateinit var npuSpikeRunner: LiteRtNpuSpikeRunner
     private lateinit var yoloBenchmarkRunner: YoloBenchmarkRunner
+    private lateinit var voiceOnboarding: VoiceOnboardingController
     private var uiFallbackImuController: ImuSensorController? = null
 
     private val benchmarkExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
@@ -79,11 +87,26 @@ class MainActivity : AppCompatActivity() {
             AppPipelineSession.updateCameraTelemetry(
                 CameraTelemetry(
                     status = CameraStatus.PERMISSION_REQUIRED,
-                    errorMessage = "Chưa có quyền CAMERA — có thể vẫn xem IMU thật và chạy Mock Offline."
+                    errorMessage = "Chưa có quyền CAMERA — vẫn có thể dùng Voice Onboarding & IMU thật."
                 )
             )
             ensureFallbackImuActive()
             renderState()
+        }
+    }
+
+    private val voiceHeightLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val matches = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            if (!matches.isNullOrEmpty()) {
+                val ok = voiceOnboarding.handleSpokenHeightResult(matches)
+                if (ok) {
+                    syncHeightInputFromProfile()
+                }
+                renderState()
+            }
         }
     }
 
@@ -100,8 +123,15 @@ class MainActivity : AppCompatActivity() {
             context = applicationContext,
             clock = AppPipelineSession.clock
         )
+        voiceOnboarding = VoiceOnboardingController(
+            context = applicationContext,
+            onStateChanged = {
+                mainHandler.post { renderState() }
+            }
+        )
 
         setupControls()
+        syncHeightInputFromProfile()
 
         if (AppPipelineSession.pipelineCoordinator.getLatestSnapshot() == null) {
             AppPipelineSession.pipelineCoordinator.stepFrame()
@@ -123,6 +153,9 @@ class MainActivity : AppCompatActivity() {
         AppPipelineSession.setUiListener {
             scheduleThrottledUiRender()
         }
+        AppPipelineSession.setImuObserver { imu ->
+            voiceOnboarding.onImuSample(imu)
+        }
         AppPipelineSession.attachPreview(binding.previewView)
         if (!AppPipelineSession.fgsStatus.isRunning) {
             ensureFallbackImuActive()
@@ -133,6 +166,8 @@ class MainActivity : AppCompatActivity() {
     override fun onStop() {
         super.onStop()
         AppPipelineSession.setUiListener(null)
+        AppPipelineSession.setImuObserver(null)
+        voiceOnboarding.stopAlignmentGuidance()
         stopOfflineLoop()
         stopFallbackImu()
         // Tháo PreviewView nhưng GIỮ NGUYÊN CameraForegroundService + IMU chạy nền trong túi đeo.
@@ -142,11 +177,59 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         super.onDestroy()
         stopFallbackImu()
+        voiceOnboarding.release()
         mainHandler.removeCallbacksAndMessages(null)
         benchmarkExecutor.shutdown()
     }
 
     private fun setupControls() {
+        // Điều khiển Voice Onboarding (Ngày 5 / Thứ 6)
+        binding.btnHeightMinus.setOnClickListener {
+            voiceOnboarding.adjustHeightByCm(-1.0)
+            syncHeightInputFromProfile()
+            renderState()
+        }
+
+        binding.btnHeightPlus.setOnClickListener {
+            voiceOnboarding.adjustHeightByCm(1.0)
+            syncHeightInputFromProfile()
+            renderState()
+        }
+
+        binding.btnSaveHeight.setOnClickListener {
+            val raw = binding.etHeightCm.text?.toString().orEmpty()
+            val parsed = VoiceHeightParser.parseHeightCm(raw) ?: raw.toDoubleOrNull()
+            if (parsed != null) {
+                voiceOnboarding.updateHeightCm(parsed, speakConfirmation = true)
+                syncHeightInputFromProfile()
+            } else {
+                voiceOnboarding.speak("Chiều cao không hợp lệ, hãy nhập từ 100 đến 230 xăng ti mét.")
+            }
+            renderState()
+        }
+
+        binding.btnSpeakHeight.setOnClickListener {
+            try {
+                voiceHeightLauncher.launch(voiceOnboarding.createVoiceHeightIntent())
+            } catch (_: ActivityNotFoundException) {
+                voiceOnboarding.speak(
+                    "Thiết bị chưa có bộ nhận dạng giọng nói. Hãy dùng nút cộng trừ hoặc nhập trực tiếp chiều cao."
+                )
+                renderState()
+            }
+        }
+
+        binding.btnToggleOnboarding.setOnClickListener {
+            if (voiceOnboarding.getState().alignmentActive) {
+                voiceOnboarding.stopAlignmentGuidance()
+            } else {
+                ensureFallbackImuActive()
+                voiceOnboarding.startAlignmentGuidance()
+            }
+            renderState()
+        }
+
+        // Điều khiển Camera FGS, Benchmarks & Mock
         binding.btnToggleCamera.setOnClickListener {
             if (AppPipelineSession.fgsStatus.isRunning) {
                 CameraForegroundService.stop(this)
@@ -208,6 +291,11 @@ class MainActivity : AppCompatActivity() {
             }
             renderState()
         }
+    }
+
+    private fun syncHeightInputFromProfile() {
+        val cm = voiceOnboarding.getState().bodyProfile.heightCm
+        binding.etHeightCm.setText(String.format(Locale.US, "%.0f", cm))
     }
 
     private fun triggerYoloBenchmark() {
@@ -307,6 +395,7 @@ class MainActivity : AppCompatActivity() {
             runState = AppPipelineSession.pipelineCoordinator.getRunState(),
             mode = AppPipelineSession.pipelineCoordinator.getMode(),
             environmentMode = AppPipelineSession.pipelineCoordinator.getEnvironmentMode(),
+            onboardingState = voiceOnboarding.getState(),
             imuTelemetry = AppPipelineSession.latestImuTelemetry,
             yoloBenchRunning = yoloBenchRunning,
             yoloBenchReport = lastYoloBenchReport,
@@ -323,6 +412,8 @@ class MainActivity : AppCompatActivity() {
         )
 
         binding.tvAppStatus.text = state.appStatusText
+        binding.tvOnboardingStatus.text = state.onboardingStatusText
+        binding.btnToggleOnboarding.text = state.toggleOnboardingButtonText
         binding.tvImuStatus.text = state.imuStatusText
         binding.tvYoloBenchStatus.text = state.yoloBenchStatusText
         binding.tvFgsStatus.text = state.fgsStatusText
