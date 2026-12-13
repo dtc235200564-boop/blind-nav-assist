@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Chuỗi hiển thị tiếng Việt cho giao diện kiểm thử tối giản Ngày 1 (TV3). -->
+<resources>
+    <string name="app_name">BlindNav Assist (Day 1 Mock)</string>
+    <string name="mock_safety_banner">CẢNH BÁO: ỨNG DỤNG ĐANG CHẠY DỮ LIỆU GIẢ LẬP (MOCK). KHÔNG SỬ DỤNG ĐỂ HỖ TRỢ DI CHUYỂN THỰC TẾ.</string>
+    <string name="section_status">1. Trạng thái hệ thống khung</string>
+    <string name="section_clock">2. Đồng bộ Frame ID &amp; Timestamp (elapsedRealtimeNanos)</string>
+    <string name="section_objects">3. Vật thể giả lập (Mock Detector)</string>
+    <string name="section_depth">4. Khoảng cách giả lập theo mét (Mock Depth)</string>
+    <string name="btn_step_frame">Chạy 1 Frame</string>
+    <string name="btn_cycle_detector">Đổi kịch bản Vật thể</string>
+    <string name="btn_cycle_depth">Đổi cấu hình Depth (MOCK)</string>
+</resources>

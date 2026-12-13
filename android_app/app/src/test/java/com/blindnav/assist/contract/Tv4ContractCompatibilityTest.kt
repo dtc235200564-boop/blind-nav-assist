@@ -1,0 +1,75 @@
+package com.blindnav.assist.contract
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Kiểm thử đơn vị cho 4 kiểu dữ liệu staging ([DetectionFrame], [DepthResult], [Alert], [Mode])
+ * và lớp tương thích [Tv4ContractCompatibility] với `contracts/` v1.0 của TV4.
+ */
+class Tv4ContractCompatibilityTest {
+
+    @Test
+    fun spatialObjectPayload_matchesTv4SchemaV1Keys() {
+        val obj = DetectedObject(
+            classId = 3,
+            className = "motorbike",
+            confidence = 0.87f,
+            bbox = NormalizedBoundingBox(0.41f, 0.52f, 0.66f, 0.88f),
+            trackId = 7
+        )
+        val depth = ObjectDepthEstimate(trackId = 7, className = "motorbike", dHorizMeters = 2.31f)
+
+        val payload = Tv4ContractCompatibility.toSpatialObjectPayload(
+            frameId = 1024L,
+            detected = obj,
+            depthEstimate = depth
+        )
+
+        assertEquals("1.0", payload["schema_version"])
+        assertEquals(1024L, payload["frame_id"])
+        assertEquals(7, payload["track_id"])
+        assertEquals(3, payload["class_id"])
+        assertEquals("motorbike", payload["class_name"])
+        assertTrue(payload.containsKey("bbox"))
+        assertTrue(payload.containsKey("depth"))
+    }
+
+    @Test
+    fun hazardAlertPayload_matchesTv4SchemaV1Enums() {
+        val alert = Alert(
+            alertId = 15L,
+            frameId = 1024L,
+            timestampNs = 583_920_131_000_000L,
+            level = AlertLevel.CRITICAL,
+            direction = AlertDirection.CENTER,
+            audioClip = "STOP",
+            hapticPattern = "CRITICAL",
+            distanceMeters = 1.15f,
+            faultReason = null,
+            isMock = true
+        )
+
+        val payload = Tv4ContractCompatibility.toHazardAlertPayload(alert)
+
+        assertEquals("1.0", payload["schema_version"])
+        assertEquals(15L, payload["alert_id"])
+        assertEquals(1024L, payload["frame_id"])
+        assertEquals("CRITICAL", payload["level"])
+        assertEquals("CENTER", payload["direction"])
+        assertEquals("STOP", payload["audio_clip"])
+        assertEquals("CRITICAL", payload["haptic_pattern"])
+        assertTrue(payload["level"] in Tv4ContractCompatibility.TV4_ALERT_LEVELS)
+        assertTrue(payload["audio_clip"] in Tv4ContractCompatibility.TV4_AUDIO_CLIPS)
+        assertTrue(payload["haptic_pattern"] in Tv4ContractCompatibility.TV4_HAPTIC_PATTERNS)
+    }
+
+    @Test
+    fun allStagingModesAreAvailable() {
+        assertEquals(
+            setOf(Mode.NORMAL, Mode.MODERATE, Mode.SEVERE_PLAN_B2),
+            Mode.entries.toSet()
+        )
+    }
+}
