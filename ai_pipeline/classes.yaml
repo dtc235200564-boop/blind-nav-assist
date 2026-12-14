@@ -1,0 +1,147 @@
+# Nguồn sự thật duy nhất (Single Source of Truth) cho 12 lớp vật cản VN-12.
+# Khớp trực tiếp với:
+#   - contracts/spatial_object.schema.json (class_id: 0..11)
+#   - android_app YoloPostProcessor.kt (KNOWN_YOLO_CHANNELS = {10, 14, 16, 84}; 16 = 4 + 12)
+#   - core_engine RiskScorer & StepMemory (TV4)
+#
+# Lưu ý: Vật cản ngang đầu (H3 <= 3.0 m) và vật lạ không nhãn do nhánh Depth Free-Space đảm nhận.
+
+version: "1.0"
+num_classes: 12
+default_imgsz: 512
+
+tiers:
+  1:
+    name: "High-frequency / Large Objects"
+    target_map50: 0.80
+    target_recall: 0.94
+  2:
+    name: "Urban & Structural Obstacles"
+    target_map50: 0.70
+    target_recall: 0.90
+  3:
+    name: "Hard / Ground Hazards"
+    target_map50: 0.60
+    target_recall: 0.85
+
+classes:
+  0:
+    name: "person"
+    label_vi: "Người"
+    tier: 1
+    risk_weight: 1.0
+    audio_clip: "STOP"
+    ground_contact: true
+    step_memory: false
+    coco_id: 0
+    gate2_keep: true
+  1:
+    name: "motorbike"
+    label_vi: "Xe máy"
+    tier: 1
+    risk_weight: 1.5
+    audio_clip: "STOP"
+    ground_contact: true
+    step_memory: false
+    coco_id: 3
+    gate2_keep: true
+  2:
+    name: "car"
+    label_vi: "Ô tô"
+    tier: 1
+    risk_weight: 1.6
+    audio_clip: "STOP"
+    ground_contact: true
+    step_memory: false
+    coco_id: 2
+    gate2_keep: true
+  3:
+    name: "electric_pole"
+    label_vi: "Cột điện"
+    tier: 2
+    risk_weight: 1.2
+    audio_clip: "STOP"
+    ground_contact: true
+    step_memory: false
+    coco_id: null
+    gate2_keep: true
+  4:
+    name: "construction_barrier"
+    label_vi: "Rào chắn"
+    tier: 2
+    risk_weight: 1.2
+    audio_clip: "STOP"
+    ground_contact: true
+    step_memory: false
+    coco_id: null
+    gate2_keep: true
+  5:
+    name: "pothole"
+    label_vi: "Ổ gà"
+    tier: 3
+    risk_weight: 1.4
+    audio_clip: "STOP"
+    ground_contact: true
+    step_memory: true
+    coco_id: null
+    gate2_keep: true
+  6:
+    name: "stairs_up"
+    label_vi: "Cầu thang lên"
+    tier: 2
+    risk_weight: 1.1
+    audio_clip: "STOP"
+    ground_contact: true
+    step_memory: false
+    coco_id: null
+    gate2_keep: true
+  7:
+    name: "stairs_down"
+    label_vi: "Cầu thang xuống"
+    tier: 3
+    risk_weight: 1.6
+    audio_clip: "STOP"
+    ground_contact: true
+    step_memory: true
+    coco_id: null
+    gate2_keep: true
+  8:
+    name: "curb"
+    label_vi: "Bậc thềm"
+    tier: 3
+    risk_weight: 1.1
+    audio_clip: "STOP"
+    ground_contact: true
+    step_memory: true
+    coco_id: null
+    gate2_keep: true
+  9:
+    name: "crosswalk"
+    label_vi: "Vạch qua đường"
+    tier: 2
+    risk_weight: 0.4
+    audio_clip: "NONE"
+    ground_contact: true
+    step_memory: false
+    coco_id: null
+    gate2_keep: true
+  10:
+    name: "chair"
+    label_vi: "Ghế"
+    tier: 1
+    risk_weight: 0.8
+    audio_clip: "STOP"
+    ground_contact: true
+    step_memory: false
+    coco_id: 56
+    gate2_keep: false
+  11:
+    name: "table"
+    label_vi: "Bàn"
+    tier: 1
+    risk_weight: 0.8
+    audio_clip: "STOP"
+    ground_contact: true
+    step_memory: false
+    coco_id: 60
+    gate2_keep: false

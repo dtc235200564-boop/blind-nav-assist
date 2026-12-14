@@ -1,0 +1,104 @@
+# Luật ánh xạ tên nhãn từ nhiều tập nguồn mở khác nhau về 12 lớp chuẩn (ai_pipeline/classes.yaml).
+# Dùng bởi: ai_pipeline/detection/scripts/merge_and_remap.py
+
+max_images_per_class: 1200
+val_ratio: 0.15
+random_seed: 42
+min_box_area_norm: 0.0004   # Loại box nhiễu quá nhỏ (< 2% x 2% ảnh)
+
+# Chuẩn hóa tên nhãn không phân biệt hoa/thường (lowercase + trim + thay khoảng trắng bằng '_')
+label_aliases:
+  # 0: person
+  person: 0
+  pedestrian: 0
+  human: 0
+  people: 0
+
+  # 1: motorbike
+  motorbike: 1
+  motorcycle: 1
+  scooter: 1
+  moped: 1
+  xe_may: 1
+
+  # 2: car
+  car: 2
+  automobile: 2
+  suv: 2
+  van: 2
+  taxi: 2
+  truck: 2
+  bus: 2
+
+  # 3: electric_pole
+  electric_pole: 3
+  utility_pole: 3
+  pole: 3
+  light_pole: 3
+  street_light_pole: 3
+  lamp_post: 3
+  cot_dien: 3
+
+  # 4: construction_barrier
+  construction_barrier: 4
+  barrier: 4
+  road_barrier: 4
+  barricade: 4
+  traffic_cone: 4
+  cone: 4
+  rao_chan: 4
+
+  # 5: pothole
+  pothole: 5
+  potholes: 5
+  d40: 5               # Mã nhãn ổ gà trong RDD2022
+  road_hole: 5
+  o_ga: 5
+
+  # 6: stairs_up
+  stairs_up: 6
+  stair_up: 6
+  ascending_stairs: 6
+  upstairs: 6
+  cau_thang_len: 6
+
+  # 7: stairs_down
+  stairs_down: 7
+  stair_down: 7
+  descending_stairs: 7
+  downstairs: 7
+  cau_thang_xuong: 7
+
+  # 8: curb
+  curb: 8
+  kerb: 8
+  sidewalk_curb: 8
+  step: 8
+  bac_them: 8
+
+  # 9: crosswalk
+  crosswalk: 9
+  zebra_crossing: 9
+  pedestrian_crossing: 9
+  cross_walk: 9
+  vach_qua_duong: 9
+
+  # 10: chair
+  chair: 10
+  stool: 10
+  bench: 10
+  ghe: 10
+
+  # 11: table
+  table: 11
+  dining_table: 11
+  desk: 11
+  ban: 11
+
+# Các lớp COCO được dùng bởi pseudo_label_fill.py khi chạy YOLO26x điền bù nhãn khuyết
+coco_pseudo_fill_map:
+  0: 0    # COCO person -> 0 (person)
+  3: 1    # COCO motorcycle -> 1 (motorbike)
+  2: 2    # COCO car -> 2 (car)
+  56: 10  # COCO chair -> 10 (chair)
+  60: 11  # COCO dining table -> 11 (table)
