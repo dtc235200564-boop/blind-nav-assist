@@ -70,6 +70,6 @@ rồi `implementation(project(":core_engine"))`. Nếu Gradle báo plugin Kotlin
 xóa `version "2.2.10"` trong `core_engine/build.gradle.kts`, hoặc dùng `includeBuild("../core_engine")`.
 
 ## Còn chờ
-- `device_calibration.json` + `fusion_test_vectors.json` của TV2: hiện dùng `CalibrationConfig.SAMPLE` (số mẫu trong tài liệu,
-  CHƯA phải số đo thật). Khi có test vector cần thêm test so khớp sai số < 1e-3 m.
+- Số đo THẬT trên OnePlus Ace 3V trong `device_calibration.json` (TV2): bản hiện tại là số tạm, trùng `CalibrationConfig.SAMPLE`.
+  `FusionVectorsTest` đã so khớp công thức với `fusion_test_vectors.json` của TV2 (sai số < 1e-3 m), nhưng chưa chứng minh khoảng cách đúng ngoài thực địa.
 - Các ngưỡng (hành lang 0.6 m, vật cản ≥ 15 cm, cooldown...) là giá trị khởi điểm, chỉnh lại sau khi phát lại clip H1–H4.
