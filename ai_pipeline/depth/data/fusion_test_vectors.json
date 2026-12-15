@@ -1,0 +1,127 @@
+{
+  "schema_version": "1.0",
+  "tolerance_m": 0.001,
+  "device_model": "OnePlus Ace 3V",
+  "intrinsics": {
+    "width": 480,
+    "height": 640,
+    "fx": 560.2,
+    "fy": 560.2,
+    "cx": 240.0,
+    "cy": 320.0
+  },
+  "affine": {
+    "INDOOR": {
+      "a": 1.04,
+      "b": -0.08
+    },
+    "OUTDOOR": {
+      "a": 1.12,
+      "b": -0.15
+    }
+  },
+  "vectors": [
+    {
+      "id": "TV_IN_CENTER_NEAR",
+      "env": "INDOOR",
+      "x_norm": 0.5,
+      "y_norm": 0.5,
+      "d_raw": 1.6,
+      "pitch_deg": 10.0,
+      "h_cam_m": 1.25,
+      "expected": {
+        "z_c_m": 1.584,
+        "forward_m": 1.559935,
+        "lateral_m": 0.0,
+        "down_m": 0.275059,
+        "d_horiz_m": 1.559935,
+        "ground_plane_d_horiz_m": 7.089102
+      }
+    },
+    {
+      "id": "TV_IN_LEFT_MID",
+      "env": "INDOOR",
+      "x_norm": 0.25,
+      "y_norm": 0.55,
+      "d_raw": 2.5,
+      "pitch_deg": 10.0,
+      "h_cam_m": 1.25,
+      "expected": {
+        "z_c_m": 2.52,
+        "forward_m": 2.456719,
+        "lateral_m": -0.539807,
+        "down_m": 0.579355,
+        "d_horiz_m": 2.515325,
+        "ground_plane_d_horiz_m": 5.426994
+      }
+    },
+    {
+      "id": "TV_IN_HEAD_ZONE",
+      "env": "INDOOR",
+      "x_norm": 0.55,
+      "y_norm": 0.25,
+      "d_raw": 2.0,
+      "pitch_deg": 10.0,
+      "h_cam_m": 1.25,
+      "expected": {
+        "z_c_m": 2.0,
+        "forward_m": 2.068808,
+        "lateral_m": 0.085684,
+        "down_m": -0.21525,
+        "d_horiz_m": 2.070581,
+        "ground_plane_d_horiz_m": null
+      }
+    },
+    {
+      "id": "TV_OUT_CENTER_MID",
+      "env": "OUTDOOR",
+      "x_norm": 0.5,
+      "y_norm": 0.52,
+      "d_raw": 3.0,
+      "pitch_deg": 10.5,
+      "h_cam_m": 1.28,
+      "expected": {
+        "z_c_m": 3.21,
+        "forward_m": 3.142882,
+        "lateral_m": 0.0,
+        "down_m": 0.657093,
+        "d_horiz_m": 3.142882,
+        "ground_plane_d_horiz_m": 6.122251
+      }
+    },
+    {
+      "id": "TV_OUT_RIGHT_FAR",
+      "env": "OUTDOOR",
+      "x_norm": 0.78,
+      "y_norm": 0.6,
+      "d_raw": 4.2,
+      "pitch_deg": 9.5,
+      "h_cam_m": 1.28,
+      "expected": {
+        "z_c_m": 4.554,
+        "forward_m": 4.405675,
+        "lateral_m": 1.09257,
+        "down_m": 1.264763,
+        "d_horiz_m": 4.539128,
+        "ground_plane_d_horiz_m": 4.593812
+      }
+    },
+    {
+      "id": "TV_OUT_GROUND_NEAR",
+      "env": "OUTDOOR",
+      "x_norm": 0.5,
+      "y_norm": 0.85,
+      "d_raw": 1.5,
+      "pitch_deg": 10.0,
+      "h_cam_m": 1.25,
+      "expected": {
+        "z_c_m": 1.53,
+        "forward_m": 1.400521,
+        "lateral_m": 0.0,
+        "down_m": 0.868169,
+        "d_horiz_m": 1.400521,
+        "ground_plane_d_horiz_m": 2.016487
+      }
+    }
+  ]
+}
