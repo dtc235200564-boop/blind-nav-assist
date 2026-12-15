@@ -2,7 +2,7 @@
   "schema_version": "1.0",
   "frame_id": 1024,
   "track_id": 7,
-  "class_id": 3,
+  "class_id": 1,
   "class_name": "motorbike",
   "confidence": 0.87,
   "bbox": { "x_min": 0.41, "y_min": 0.52, "x_max": 0.66, "y_max": 0.88 },
