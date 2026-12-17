@@ -289,6 +289,8 @@ class CameraXController(
     companion object {
         private const val TAG = "BlindNavCameraX"
         private const val TARGET_FPS = 30
-        private val TARGET_PORTRAIT_SIZE = Size(480, 640)
+        // Ràng buộc cạnh ngắn >= 480 kết hợp RATIO_4_3 chọn đúng 640x480 (480x640 Portrait trên máy thật
+        // và 640x480 trên cảm biến ngang/webcam Emulator thay vì bị đẩy lên 1280x960).
+        private val TARGET_PORTRAIT_SIZE = Size(480, 480)
     }
 }
