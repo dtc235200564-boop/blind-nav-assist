@@ -83,7 +83,8 @@ object YuvFrameConverter {
     fun fillModelInputBuffer(
         snapshot: YuvFrameSnapshot,
         spec: YoloInputSpec,
-        destination: ByteBuffer
+        destination: ByteBuffer,
+        imageNet: Boolean = false
     ) {
         val dstW = spec.width
         val dstH = spec.height
@@ -148,10 +149,15 @@ object YuvFrameConverter {
                 val uVal = if (uvIdx in uArr.indices) (uArr[uvIdx].toInt() and 0xFF) - 128 else 0
                 val vVal = if (uvIdx in vArr.indices) (vArr[uvIdx].toInt() and 0xFF) - 128 else 0
 
-                val r = (yVal + 1.370705f * vVal).coerceIn(0f, 255f) / 255.0f
-                val g = (yVal - 0.337633f * uVal - 0.698001f * vVal).coerceIn(0f, 255f) / 255.0f
-                val b = (yVal + 1.732446f * uVal).coerceIn(0f, 255f) / 255.0f
+                var r = (yVal + 1.370705f * vVal).coerceIn(0f, 255f) / 255.0f
+                var g = (yVal - 0.337633f * uVal - 0.698001f * vVal).coerceIn(0f, 255f) / 255.0f
+                var b = (yVal + 1.732446f * uVal).coerceIn(0f, 255f) / 255.0f
 
+                if (imageNet) {
+                    r = (r - 0.485f) / 0.229f
+                    g = (g - 0.456f) / 0.224f
+                    b = (b - 0.406f) / 0.225f
+                }
                 if (spec.layout == YoloInputLayout.NCHW) {
                     floatBuf.put(outIdx, r)
                     floatBuf.put(gOffset + outIdx, g)

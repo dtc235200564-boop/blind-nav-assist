@@ -38,7 +38,7 @@ data class DepthMapOutput(
  * 2. **2 checkpoint riêng Indoor & Outdoor** (`depth_anything_v2*indoor*.tflite` & `*outdoor*.tflite`):
  *    nạp sẵn cả hai lúc khởi động và đổi con trỏ tức thời khi người dùng giữ phím giảm âm lượng 1 giây.
  *
- * Tái sử dụng toàn bộ Direct `ByteBuffer` & `FloatArray` để tránh cấp phát rác (OOM/GC stall).
+ * Tái sử dụng Direct `ByteBuffer` để tránh cấp phát rác (OOM/GC stall).
  */
 class DepthLiteRtEstimator private constructor(
     private val clock: MonotonicClock,
@@ -55,11 +55,17 @@ class DepthLiteRtEstimator private constructor(
         val interpreter: Interpreter,
         val gpuDelegate: GpuDelegate?
     ) : Closeable {
+        val imageNet = needsImageNet(modelName)
+        val normalization = if (imageNet) "ImageNet" else "RGB 0–1"
+        init {
+            Log.i(TAG, "$modelName normalization=$normalization")
+        }
+
         val inputBuffer: ByteBuffer = YoloInputPreprocessor.allocateInputBuffer(inputSpec)
         val outputFloatCount: Int = outWidth * outHeight
         val outputBuffer: ByteBuffer =
             ByteBuffer.allocateDirect(outputFloatCount * 4).order(ByteOrder.nativeOrder())
-        val outputArray: FloatArray = FloatArray(outputFloatCount)
+
 
         override fun close() {
             try {
@@ -80,41 +86,37 @@ class DepthLiteRtEstimator private constructor(
         get() = indoorSlot != null && outdoorSlot != null && indoorSlot !== outdoorSlot
 
     fun activeModelSummary(): String {
-        val slot = activeSlot() ?: return "Chưa có model Depth .tflite"
-        return "${slot.modelName} (${slot.inputSpec.layout} ${slot.inputSpec.width}x${slot.inputSpec.height} -> ${slot.outWidth}x${slot.outHeight}, ${slot.delegate.label})"
+        val slot = activeSlot() ?: return "Thiếu checkpoint Depth $activeEnvironment"
+        return "${slot.modelName} (${slot.inputSpec.layout} ${slot.inputSpec.width}x${slot.inputSpec.height} -> ${slot.outWidth}x${slot.outHeight}, ${slot.delegate.label}, ${slot.normalization})"
     }
 
     fun setEnvironment(env: Environment) {
         activeEnvironment = env
     }
 
-    private fun activeSlot(): ModelSlot? {
-        return when (activeEnvironment) {
-            Environment.INDOOR -> indoorSlot ?: outdoorSlot
-            Environment.OUTDOOR -> outdoorSlot ?: indoorSlot
-        }
-    }
+    private fun activeSlot() = checkpoint(activeEnvironment, indoorSlot, outdoorSlot)
 
     /** Chạy suy luận Depth từ [snapshot] đã xoay Portrait; an toàn để chạy trên `DepthInferenceThread`. */
     @Synchronized
     fun estimateDepthMap(snapshot: YuvFrameSnapshot): DepthMapOutput? {
         val slot = activeSlot() ?: return null
 
-        YuvFrameConverter.fillModelInputBuffer(snapshot, slot.inputSpec, slot.inputBuffer)
+        YuvFrameConverter.fillModelInputBuffer(snapshot, slot.inputSpec, slot.inputBuffer, slot.imageNet)
         slot.inputBuffer.rewind()
         slot.outputBuffer.rewind()
 
         val t0 = clock.elapsedRealtimeNanos()
         slot.interpreter.run(slot.inputBuffer, slot.outputBuffer)
+        slot.outputBuffer.rewind()
+        val result = FloatArray(slot.outputFloatCount)
+        slot.outputBuffer.asFloatBuffer().get(result)
+
         val t1 = clock.elapsedRealtimeNanos()
         val inferMs = ((t1 - t0).coerceAtLeast(0L)) / 1_000_000L
 
-        slot.outputBuffer.rewind()
-        slot.outputBuffer.asFloatBuffer().get(slot.outputArray)
-
         // Trả bản sao kích thước nhỏ (vd 384x384 hoặc 308x308) để CoreEngine không bị ghi đè khi chạy đa luồng.
         return DepthMapOutput(
-            depthMap = slot.outputArray.copyOf(),
+            depthMap = result,
             width = slot.outWidth,
             height = slot.outHeight,
             inferMs = inferMs,
@@ -140,13 +142,16 @@ class DepthLiteRtEstimator private constructor(
          */
         fun tryCreateFromDevice(
             context: Context,
-            clock: MonotonicClock = AndroidMonotonicClock()
+            clock: MonotonicClock = AndroidMonotonicClock(),
+            onMissingFiles: () -> Unit = {}
         ): DepthLiteRtEstimator? {
             val discovered = LiteRtNpuSpikeRunner(context, clock).discoverModels().filter { m ->
                 val lower = m.name.lowercase(Locale.US)
-                lower.contains("depth") || lower.contains("fastdepth") || lower.contains("metric")
+                lower.contains("dav2") || lower.contains("depth") || lower.contains("metric") ||
+                    lower.contains("indoor") || lower.contains("outdoor")
             }
             if (discovered.isEmpty()) {
+                onMissingFiles()
                 Log.w(TAG, "Chưa tìm thấy file model Depth .tflite trên thiết bị.")
                 return null
             }
@@ -154,9 +159,9 @@ class DepthLiteRtEstimator private constructor(
             val indoorModel = discovered.firstOrNull { it.name.lowercase(Locale.US).contains("indoor") }
             val outdoorModel = discovered.firstOrNull { it.name.lowercase(Locale.US).contains("outdoor") }
 
-            return if (indoorModel != null && outdoorModel != null) {
-                val inSlot = loadSlot(context, indoorModel)
-                val outSlot = loadSlot(context, outdoorModel)
+            return if (indoorModel != null || outdoorModel != null) {
+                val inSlot = indoorModel?.let { loadSlot(context, it) }
+                val outSlot = outdoorModel?.let { loadSlot(context, it) }
                 if (inSlot == null && outSlot == null) null else DepthLiteRtEstimator(clock, inSlot, outSlot)
             } else {
                 // Ưu tiên yolo26n_depth_384.tflite (theo device_calibration.json), rồi đến model depth đầu tiên.
@@ -194,6 +199,7 @@ class DepthLiteRtEstimator private constructor(
                         gpuDelegate = GpuDelegate(opts)
                         interp = Interpreter(buffer, Interpreter.Options().addDelegate(gpuDelegate))
                         interp.allocateTensors()
+                        interp.checkTensorTypes()
                         val inSpec = YoloInputPreprocessor.parseInputSpec(interp.getInputTensor(0).shape())
                         val (outH, outW) = parseDepthOutputHw(interp.getOutputTensor(0).shape())
                         Log.d(TAG, "Loaded Depth [$name] on GPU: in=$inSpec -> out=${outW}x${outH}")
@@ -214,11 +220,17 @@ class DepthLiteRtEstimator private constructor(
 
             val cpuOpts = Interpreter.Options().setNumThreads(DEFAULT_CPU_THREADS).setUseXNNPACK(true)
             val cpuInterp = Interpreter(buffer, cpuOpts)
-            cpuInterp.allocateTensors()
-            val inSpec = YoloInputPreprocessor.parseInputSpec(cpuInterp.getInputTensor(0).shape())
-            val (outH, outW) = parseDepthOutputHw(cpuInterp.getOutputTensor(0).shape())
-            Log.d(TAG, "Loaded Depth [$name] on CPU XNNPACK: in=$inSpec -> out=${outW}x${outH}")
-            return ModelSlot(name, inSpec, outW, outH, BenchmarkDelegate.CPU_FALLBACK, cpuInterp, null)
+            try {
+                cpuInterp.allocateTensors()
+                cpuInterp.checkTensorTypes()
+                val inSpec = YoloInputPreprocessor.parseInputSpec(cpuInterp.getInputTensor(0).shape())
+                val (outH, outW) = parseDepthOutputHw(cpuInterp.getOutputTensor(0).shape())
+                Log.d(TAG, "Loaded Depth [$name] on CPU XNNPACK: in=$inSpec -> out=${outW}x${outH}")
+                return ModelSlot(name, inSpec, outW, outH, BenchmarkDelegate.CPU_FALLBACK, cpuInterp, null)
+            } catch (error: Throwable) {
+                cpuInterp.close()
+                throw error
+            }
         }
 
         /** Suy ra `(height, width)` từ các dạng shape Depth phổ biến: `[1, H, W]`, `[1, 1, H, W]`, `[1, H, W, 1]`. */

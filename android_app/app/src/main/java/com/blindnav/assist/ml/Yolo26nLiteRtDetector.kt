@@ -214,6 +214,7 @@ class Yolo26nLiteRtDetector private constructor(
                         val iOpts = Interpreter.Options().addDelegate(delegate)
                         interp = Interpreter(modelBuffer, iOpts)
                         interp.allocateTensors()
+                        interp.checkTensorTypes()
 
                         val inSpec = YoloInputPreprocessor.parseInputSpec(interp.getInputTensor(0).shape())
                         val outShape = interp.getOutputTensor(0).shape()
@@ -249,22 +250,28 @@ class Yolo26nLiteRtDetector private constructor(
                 .setNumThreads(cpuThreads)
                 .setUseXNNPACK(true)
             val cpuInterp = Interpreter(modelBuffer, cpuOpts)
-            cpuInterp.allocateTensors()
-            val inSpec = YoloInputPreprocessor.parseInputSpec(cpuInterp.getInputTensor(0).shape())
-            val outShape = cpuInterp.getOutputTensor(0).shape()
+            try {
+                cpuInterp.allocateTensors()
+                cpuInterp.checkTensorTypes()
+                val inSpec = YoloInputPreprocessor.parseInputSpec(cpuInterp.getInputTensor(0).shape())
+                val outShape = cpuInterp.getOutputTensor(0).shape()
 
-            return Yolo26nLiteRtDetector(
-                modelName = modelName,
-                inputSpec = inSpec,
-                outputShape = outShape,
-                activeDelegate = if (preferGpu) BenchmarkDelegate.CPU_FALLBACK else BenchmarkDelegate.CPU_XNNPACK,
-                fellBackToCpu = preferGpu,
-                fallbackReason = gpuFailReason,
-                clock = clock,
-                vn12Registry = vn12Registry,
-                interpreter = cpuInterp,
-                gpuDelegate = null
-            )
+                return Yolo26nLiteRtDetector(
+                    modelName = modelName,
+                    inputSpec = inSpec,
+                    outputShape = outShape,
+                    activeDelegate = if (preferGpu) BenchmarkDelegate.CPU_FALLBACK else BenchmarkDelegate.CPU_XNNPACK,
+                    fellBackToCpu = preferGpu,
+                    fallbackReason = gpuFailReason,
+                    clock = clock,
+                    vn12Registry = vn12Registry,
+                    interpreter = cpuInterp,
+                    gpuDelegate = null
+                )
+            } catch (error: Throwable) {
+                cpuInterp.close()
+                throw error
+            }
         }
     }
 }

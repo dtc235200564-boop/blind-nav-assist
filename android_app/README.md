@@ -8,7 +8,7 @@
 ## Kiến trúc & Ghi chú File Chính
 
 ### 1. Kết nối Monorepo (`settings.gradle.kts`, `app/build.gradle.kts`)
-- Nhúng trực tiếp `include(":core_engine")` trỏ tới `../core_engine` của TV4.
+- Nhúng trực tiếp `includeBuild("../core_engine")` qua dependency `vn.blindnav:core_engine` của TV4.
 - Task Gradle `syncTeamConfigsToAssets` tự động đóng gói `../ai_pipeline/classes.yaml` và `../ai_pipeline/depth/data/device_calibration.json` vào `assets/config/` lúc build (vẫn ưu tiên file ghi đè nếu đẩy bằng `adb push` vào `/files/models/`).
 
 ### 2. Luồng On-Device Trong `CameraForegroundService`
@@ -28,10 +28,16 @@
 - `onboarding/*`: Nhập chiều cao `H_user` bằng giọng nói/nút ±1 cm (`h_cam = 0.74·H`, `L_step = 0.415·H`) + căn góc TTS `10° ± 2°`, `|roll| ≤ 5°`.
 
 ### 4. Phản hồi Không cần nhìn, Debug Overlay & CSV Telemetry
-- `feedback/AudioFeedbackController.kt` + `res/raw/clip_{stop,left,right,motorbike,stairs,pothole}.wav`: `SoundPool` nạp sẵn 6 clip `≤ 300 ms` (không gọi TTS khi cảnh báo gấp), có cảnh báo Bluetooth A2DP và nút tổng hợp 6 clip giọng Việt offline.
+- `feedback/AudioFeedbackController.kt` + `res/raw/clip_{stop,left,right,car,motorbike,stairs,pothole}.wav`: `SoundPool` nạp sẵn 7 clip `≤ 300 ms` (không gọi TTS khi cảnh báo gấp), có cảnh báo Bluetooth A2DP và nút tổng hợp 7 clip giọng Việt offline.
 - `feedback/HapticFeedbackController.kt`: 3 mẫu rung (`HIGH` 1 nhịp, `CRITICAL` 3 nhịp, `FAIL_SAFE` 400 ms).
 - `ui/DebugOverlayView.kt`: Vẽ đè BBox + nhãn VN-12 + `d_horiz` (m) + 3 hành lang Free-Space + thanh HUD, đi kèm nút **"Màn hình tối bỏ túi"**.
 - `telemetry/TelemetryCsvLogger.kt`: Xuất file CSV chuẩn **15 cột** vào `/sdcard/Android/data/com.blindnav.assist/files/telemetry/*.csv` cho TV4 đo 45 phút & độ trễ vật lý.
+
+## Kiểm tra khi demo
+
+- Nếu thiếu file Depth, watchdog vẫn báo STALE. Cảnh báo xe riêng dùng YOLO ≥ 0,40 và ước lượng mặt đất khi IMU còn mới hoặc kích thước bbox. Khoảng cách chưa xác định để trống trong CSV. Không dùng kết quả này để chấm độ chính xác Depth.
+- Tên model chứa `dav2` hoặc `depth_anything` dùng ImageNet mean/std. Gắn `raw01` hoặc `builtin_norm` nếu đầu vào đã là RGB 0–1. Kiểm tra summary và đúng checkpoint trong/ngoài trời trước khi chạy.
+- Giữ phím giảm âm lượng khi Activity đang nhận phím. Kiểm tra khóa màn hình thật riêng với chế độ bỏ túi. Preview máy thật ưu tiên 4:3 độ phân giải cao, emulator giới hạn tối đa 640×480.
 
 ## Lệnh Build, Test & Triển khai lên OnePlus Ace 3V
 ```powershell

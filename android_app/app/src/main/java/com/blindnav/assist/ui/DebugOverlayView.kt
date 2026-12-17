@@ -21,6 +21,8 @@ import java.util.Locale
 data class DebugOverlayData(
     val trackedObjects: List<SpatialObject> = emptyList(),
     val freeSpace: FreeSpaceState = FreeSpaceState.unknown(),
+    val alertClassId: Int? = null,
+    val imageAspect: Float = 0.75f,
     val activeAlert: HazardAlert? = null,
     val mode: Mode = Mode.NORMAL,
     val environment: Environment = Environment.OUTDOOR,
@@ -108,12 +110,14 @@ class DebugOverlayView @JvmOverloads constructor(
         canvas.drawText(hudLine2, 12f, 56f, hudTextPaint)
 
         // 2. Vẽ khung BBox + nhãn + d_horiz (m) cho từng vật thể từ BlindNavCoreEngine
+        val imageW = maxOf(w, h * snap.imageAspect)
+        val imageH = imageW / snap.imageAspect
         for (obj in snap.trackedObjects) {
             val b = obj.bbox.clamped()
-            val left = b.xMin * w
-            val top = b.yMin * h
-            val right = b.xMax * w
-            val bottom = b.yMax * h
+            val left = b.xMin * imageW + (w - imageW) / 2f
+            val top = b.yMin * imageH + (h - imageH) / 2f
+            val right = b.xMax * imageW + (w - imageW) / 2f
+            val bottom = b.yMax * imageH + (h - imageH) / 2f
             rectF.set(left, top, right, bottom)
 
             val dist = obj.distanceM
@@ -163,7 +167,12 @@ class DebugOverlayView @JvmOverloads constructor(
             }
             canvas.drawRect(8f, bannerTop, w - 8f, bannerTop + 44f, fillPaint)
             val dStr = alert.distanceM?.let { String.format(Locale.US, " %.2fm", it) } ?: ""
-            val msg = "${alert.level.name} • ${alert.audioClip.name} (${alert.hazardType.name}$dStr)"
+            val detail = when (snap.alertClassId) {
+                1 -> "XE MÁY GẦN!"
+                2 -> "Ô TÔ GẦN!"
+                else -> "${alert.audioClip.name} (${alert.hazardType.name}$dStr)"
+            }
+            val msg = "${alert.level.name} • $detail"
             canvas.drawText(msg, 18f, bannerTop + 31f, textPaint)
         }
     }

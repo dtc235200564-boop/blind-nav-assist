@@ -1,5 +1,6 @@
 package com.blindnav.assist.ui
 
+import com.blindnav.assist.feedback.AlertClipSelector
 import com.blindnav.assist.benchmark.BenchmarkStats
 import com.blindnav.assist.benchmark.NpuSpikeRunReport
 import com.blindnav.assist.camera.CameraTelemetry
@@ -58,7 +59,7 @@ object MainUiFormatter {
 
         val alertLine = runtime.lastAlert?.let { a ->
             val dStr = a.distanceM?.let { String.format(Locale.US, "%.2fm", it) } ?: "-"
-            "${a.level.name} | ${a.hazardType.name} | hướng=${a.direction.name} | clip=${a.audioClip.name} | d=$dStr | fault=${a.faultReason ?: "-"}"
+            "${a.level.name} | ${a.hazardType.name} | hướng=${a.direction.name} | clip=${AlertClipSelector.selectClip(a, runtime.lastAlertClassId)?.name ?: "NONE"} | d=$dStr | fault=${a.faultReason ?: "-"}"
         } ?: "Chưa có cảnh báo"
 
         val engineSummary = buildString {
@@ -206,9 +207,9 @@ object MainUiFormatter {
             npuSpikeStatusText = npuText,
             fgsStatusText = fgsText,
             cameraStatusText = cameraText,
-            toggleFgsCameraButtonText = if (fgsStatus.isRunning) "Dừng Hệ thống" else "Bật Hệ thống (FGS)",
-            toggleEnvironmentButtonText = "Đổi In/Out (${runtime.environment.name})",
-            toggleDebugMockButtonText = if (runtime.debugMockFallbackEnabled) "Tắt Debug Mock" else "Bật Debug Mock",
+            toggleFgsCameraButtonText = if (fgsStatus.isRunning) "Dừng Hệ thống" else "Bật hệ thống",
+            toggleEnvironmentButtonText = "Đổi In/Out",
+            toggleDebugMockButtonText = if (runtime.debugMockFallbackEnabled) "Tắt Mock" else "Bật Mock",
             runNpuSpikeButtonEnabled = !npuSpikeRunning && !yoloBenchRunning,
             runNpuSpikeButtonText = if (npuSpikeRunning) "Đang đo Depth..." else "NPU Spike Depth",
             runYoloBenchButtonEnabled = !yoloBenchRunning && !npuSpikeRunning,

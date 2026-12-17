@@ -31,7 +31,11 @@ data class ImuTelemetry(
     val gaitLpfDelayMs: Double = 0.0,
     val sampleCount: Long = 0L,
     val lastTimestampNs: Long = 0L
-)
+) {
+    val lastSampleNs get() = lastTimestampNs
+    val hasSample get() = active && sampleCount > 0
+    fun isStale(nowNs: Long) = !hasSample || nowNs - lastSampleNs > 1_000_000_000L
+}
 
 /**
  * Bộ đọc cảm biến IMU (`SensorManager`) + lọc dao động nhịp bước [GaitLowPassFilter] (TV3 - Ngày 4 / Thứ 5).
@@ -132,7 +136,7 @@ class ImuSensorController(
         }
 
         // Dùng đồng hồ đơn điệu dùng chung của pipeline (SystemClock.elapsedRealtimeNanos()).
-        val timestampNs = clock.elapsedRealtimeNanos()
+        val timestampNs = event.timestamp.takeIf { it > 0 } ?: clock.elapsedRealtimeNanos()
         val filtered = gaitFilter.filter(rawOrientation, timestampNs)
         val count = ++sampleCounter
 

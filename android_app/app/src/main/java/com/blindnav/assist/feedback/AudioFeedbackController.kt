@@ -7,6 +7,9 @@ import android.media.AudioManager
 import android.media.SoundPool
 import android.os.Build
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import com.blindnav.assist.R
 import vn.blindnav.core.AlertLevel
@@ -21,6 +24,7 @@ enum class SoundClipKey(val fileName: String, val rawResId: Int, val vietnameseW
     STOP("clip_stop.wav", R.raw.clip_stop, "Dừng!"),
     LEFT("clip_left.wav", R.raw.clip_left, "Trái!"),
     RIGHT("clip_right.wav", R.raw.clip_right, "Phải!"),
+    CAR("clip_car.wav", R.raw.clip_car, "Ô tô!"),
     MOTORBIKE("clip_motorbike.wav", R.raw.clip_motorbike, "Xe máy!"),
     STAIRS("clip_stairs.wav", R.raw.clip_stairs, "Cầu thang!"),
     POTHOLE("clip_pothole.wav", R.raw.clip_pothole, "Ổ gà!")
@@ -30,8 +34,10 @@ enum class SoundClipKey(val fileName: String, val rawResId: Int, val vietnameseW
  * Bộ chọn clip âm thanh thuần Kotlin từ [HazardAlert] (tách ra để Unit Test trên JVM).
  */
 object AlertClipSelector {
-    fun selectClip(alert: HazardAlert): SoundClipKey? {
+    fun selectClip(alert: HazardAlert, classId: Int? = null): SoundClipKey? {
         if (alert.level == AlertLevel.FAIL_SAFE) return SoundClipKey.STOP
+        if (classId == 1) return SoundClipKey.MOTORBIKE
+        if (classId == 2) return SoundClipKey.CAR
         return when (alert.audioClip) {
             AudioClip.STOP -> SoundClipKey.STOP
             AudioClip.LEFT -> SoundClipKey.LEFT
@@ -71,7 +77,7 @@ class AudioFeedbackController(context: Context) {
         .build()
 
     private val soundIds = HashMap<SoundClipKey, Int>()
-    private val loadedIds = HashSet<Int>()
+
 
     @Volatile
     private var lastStreamId: Int = 0
@@ -81,14 +87,13 @@ class AudioFeedbackController(context: Context) {
 
     init {
         soundPool.setOnLoadCompleteListener { _, sampleId, status ->
-            if (status == 0) {
-                synchronized(loadedIds) { loadedIds.add(sampleId) }
-            }
+            if (status != 0) Log.w(TAG, "SoundPool load failed: $sampleId status=$status")
         }
         preloadAllClips()
     }
 
-    /** Nạp sẵn toàn bộ 6 clip vào `SoundPool` (ưu tiên file giọng Việt đã tổng hợp trên máy, fallback `res/raw/`). */
+    /** Nạp sẵn toàn bộ 7 clip vào `SoundPool` (ưu tiên file giọng Việt đã tổng hợp trên máy, fallback `res/raw/`). */
+    @Synchronized
     fun preloadAllClips() {
         val customDir = getSynthesizedClipsDir()
         var customLoadedCount = 0
@@ -101,7 +106,7 @@ class AudioFeedbackController(context: Context) {
             } else {
                 soundPool.load(appContext, key.rawResId, 1)
             }
-            soundIds[key] = id
+            if (id != 0) soundIds.put(key, id)?.let { soundPool.unload(it) }
         }
         usingSynthesizedVietnameseVoices = customLoadedCount == SoundClipKey.entries.size
         Log.d(
@@ -111,11 +116,12 @@ class AudioFeedbackController(context: Context) {
     }
 
     /** Phát cảnh báo tức thời từ `SoundPool` (không bao giờ gọi TTS tại đây). */
-    fun playAlert(alert: HazardAlert, interruptCurrent: Boolean = false): Boolean {
-        val key = AlertClipSelector.selectClip(alert) ?: return false
+    fun playAlert(alert: HazardAlert, interruptCurrent: Boolean = false, classId: Int? = null): Boolean {
+        val key = AlertClipSelector.selectClip(alert, classId) ?: return false
         return playClip(key, interruptCurrent = interruptCurrent)
     }
 
+    @Synchronized
     fun playClip(key: SoundClipKey, interruptCurrent: Boolean = false): Boolean {
         val sampleId = soundIds[key] ?: return false
         if (interruptCurrent && lastStreamId != 0) {
@@ -127,6 +133,7 @@ class AudioFeedbackController(context: Context) {
             Log.d(TAG, "[AUDIO] SoundPool played ${key.name} ('${key.vietnameseWord}', interrupt=$interruptCurrent)")
             return true
         }
+        Log.w(TAG, "SoundPool.play failed: streamId=0, clip=$key, sample=$sampleId")
         return false
     }
 
@@ -148,47 +155,62 @@ class AudioFeedbackController(context: Context) {
         return dir
     }
 
-    /**
-     * Tiện ích chạy 1 lần ngoài lúc dẫn đường (không chạy trong vòng lặp cảnh báo):
-     * dùng Android TTS tiếng Việt tổng hợp 6 clip 1 từ thành file WAV rồi nạp lại vào `SoundPool`.
-     */
+    private val main = Handler(Looper.getMainLooper())
+    private var synthesizer: TextToSpeech? = null
+
     fun synthesizeVietnameseClipsOnce(onFinished: (Boolean, String) -> Unit) {
+        if (synthesizer != null) return
         val outDir = getSynthesizedClipsDir()
-        var tts: TextToSpeech? = null
-        tts = TextToSpeech(appContext) { status ->
-            if (status != TextToSpeech.SUCCESS) {
-                onFinished(false, "TTS không khả dụng trên máy — giữ nguyên 6 clip âm thanh dự phòng trong res/raw/.")
-                return@TextToSpeech
+        val pending = SoundClipKey.entries.associateBy { it.name }.toMutableMap()
+        var completed = 0
+
+        fun finish() {
+            main.removeCallbacksAndMessages(null)
+            synthesizer?.shutdown()
+            synthesizer = null
+            if (completed > 0) preloadAllClips()
+            onFinished(completed == SoundClipKey.entries.size,
+                "Đã tạo $completed/${SoundClipKey.entries.size} clip. Kiểm tra gói giọng vi-VN nếu còn thiếu.")
+        }
+
+        fun record(id: String, success: Boolean) {
+            main.post {
+                if (synthesizer == null) return@post
+                val key = pending.remove(id) ?: return@post
+                val temp = File(outDir, key.fileName + ".tmp")
+                if (success && temp.length() > 100 && temp.renameTo(File(outDir, key.fileName))) completed++
+                if (pending.isEmpty()) finish()
             }
-            val viRes = tts?.setLanguage(Locale.forLanguageTag("vi-VN"))
-            if (viRes == TextToSpeech.LANG_MISSING_DATA || viRes == TextToSpeech.LANG_NOT_SUPPORTED) {
-                tts?.shutdown()
-                onFinished(false, "Thiếu gói giọng vi-VN — giữ nguyên 6 clip âm thanh dự phòng trong res/raw/.")
-                return@TextToSpeech
-            }
-            tts?.setSpeechRate(1.35f) // Đọc nhanh gọn ≤ 300 ms
-            var okCount = 0
-            SoundClipKey.entries.forEach { key ->
-                val target = File(outDir, key.fileName)
-                val r = tts?.synthesizeToFile(key.vietnameseWord, null, target, "gen_${key.name}")
-                if (r == TextToSpeech.SUCCESS) okCount++
-            }
-            // Nạp lại sau khi TTS ghi file xong (khoảng 1.5s)
-            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                preloadAllClips()
-                try {
-                    tts?.shutdown()
-                } catch (_: Throwable) {
+        }
+
+        main.postDelayed({ finish() }, 30_000L)
+        synthesizer = TextToSpeech(appContext) { status ->
+            main.post {
+                val tts = synthesizer ?: return@post
+                if (status != TextToSpeech.SUCCESS || tts.setLanguage(Locale.forLanguageTag("vi-VN")) < 0) {
+                    finish()
+                    return@post
                 }
-                onFinished(
-                    okCount == SoundClipKey.entries.size,
-                    "Đã tổng hợp $okCount/${SoundClipKey.entries.size} clip tiếng Việt nạp vào SoundPool."
-                )
-            }, 1500L)
+                tts.setSpeechRate(1.35f)
+                tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(id: String) = Unit
+                    override fun onDone(id: String) = record(id, true)
+                    @Deprecated("Required by UtteranceProgressListener")
+                    override fun onError(id: String) = record(id, false)
+                })
+                for (key in SoundClipKey.entries) {
+                    val target = File(outDir, key.fileName + ".tmp")
+                    val result = tts.synthesizeToFile(key.vietnameseWord, null, target, key.name)
+                    if (result != TextToSpeech.SUCCESS) record(key.name, false)
+                }
+            }
         }
     }
 
     fun release() {
+        main.removeCallbacksAndMessages(null)
+        synthesizer?.shutdown()
+        synthesizer = null
         try {
             soundPool.release()
         } catch (_: Throwable) {

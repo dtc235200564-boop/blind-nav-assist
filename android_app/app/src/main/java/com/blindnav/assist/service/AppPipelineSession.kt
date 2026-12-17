@@ -52,6 +52,8 @@ data class OnDeviceRuntimeStatus(
     val lastQuality: QualityResult? = null,
     val trackedObjects: List<SpatialObject> = emptyList(),
     val freeSpace: FreeSpaceState = FreeSpaceState.unknown(),
+    val lastAlertClassId: Int? = null,
+    val lastAlertNs: Long = 0L,
     val lastAlert: HazardAlert? = null,
     val bluetoothWarningActive: Boolean = false,
     val lightHintMessage: String? = null,
@@ -99,6 +101,7 @@ object AppPipelineSession {
         private set
 
     private var previewRef: WeakReference<PreviewView>? = null
+    var reloadAudio: (() -> Unit)? = null
     private var previewAttachCallback: ((PreviewView?) -> Unit)? = null
     private var environmentToggleCallback: ((Environment) -> Unit)? = null
     private var reloadModelsCallback: (() -> Unit)? = null
@@ -132,12 +135,14 @@ object AppPipelineSession {
     }
 
     fun clearServiceHandlers() {
+        reloadAudio = null
         previewAttachCallback = null
         environmentToggleCallback = null
         reloadModelsCallback = null
         rebuildEngineProfileCallback = null
     }
 
+    @Synchronized
     fun attachPreview(previewView: PreviewView) {
         previewRef = WeakReference(previewView)
         fgsStatus = fgsStatus.copy(isUiForeground = true)
@@ -145,6 +150,7 @@ object AppPipelineSession {
         notifyUi()
     }
 
+    @Synchronized
     fun detachPreview() {
         previewRef = null
         fgsStatus = fgsStatus.copy(isUiForeground = false)
@@ -155,6 +161,7 @@ object AppPipelineSession {
     fun getAttachedPreview(): PreviewView? = previewRef?.get()
 
     /** Đổi môi trường `INDOOR ↔ OUTDOOR` (từ phím giảm âm lượng 1s hoặc nút UI). */
+    @Synchronized
     fun toggleEnvironment(): Environment {
         val next = if (runtimeStatus.environment == Environment.OUTDOOR) {
             Environment.INDOOR
@@ -165,6 +172,7 @@ object AppPipelineSession {
         return next
     }
 
+    @Synchronized
     fun setEnvironment(env: Environment) {
         runtimeStatus = runtimeStatus.copy(environment = env, lightHintMessage = null)
         pipelineCoordinator.setEnvironmentMode(EnvironmentMode.fromCore(env))
@@ -190,6 +198,7 @@ object AppPipelineSession {
         rebuildEngineProfileCallback?.invoke(hCamMeters, lStepMeters)
     }
 
+    @Synchronized
     fun setDebugMockFallbackEnabled(enabled: Boolean) {
         runtimeStatus = runtimeStatus.copy(debugMockFallbackEnabled = enabled)
         notifyUi()
@@ -219,17 +228,20 @@ object AppPipelineSession {
         notifyUi()
     }
 
+    @Synchronized
     fun updateThermalTelemetry(telemetry: ThermalTelemetry) {
         latestThermalTelemetry = telemetry
         runtimeStatus = runtimeStatus.copy(mode = telemetry.mappedCoreMode)
         notifyUi()
     }
 
+    @Synchronized
     fun updateFgsStatus(transform: (ForegroundServiceStatus) -> ForegroundServiceStatus) {
         fgsStatus = transform(fgsStatus)
         notifyUi()
     }
 
+    @Synchronized
     fun updateRuntimeStatus(transform: (OnDeviceRuntimeStatus) -> OnDeviceRuntimeStatus) {
         runtimeStatus = transform(runtimeStatus)
         notifyUi()
@@ -242,7 +254,13 @@ object AppPipelineSession {
         return DebugOverlayData(
             trackedObjects = rt.trackedObjects,
             freeSpace = rt.freeSpace,
-            activeAlert = rt.lastAlert,
+            activeAlert = rt.lastAlert?.takeIf { clock.elapsedRealtimeNanos() - rt.lastAlertNs < 1_500_000_000L },
+            alertClassId = rt.lastAlertClassId,
+            imageAspect = latestCameraTelemetry.let {
+                if (it.width == 0 || it.height == 0) 0.75f
+                else if (it.rotationDeg % 180 == 0) it.width.toFloat() / it.height
+                else it.height.toFloat() / it.width
+            },
             mode = rt.mode,
             environment = rt.environment,
             watchdogState = rt.watchdogState,

@@ -232,7 +232,7 @@ object YoloPostProcessor {
     }
 
     private val KNOWN_YOLO_CHANNELS: Set<Int> = setOf(10, 14, 16, 84)
-    const val DEFAULT_CONF_THRESHOLD: Float = 0.25f
+    const val DEFAULT_CONF_THRESHOLD: Float = 0.35f
     const val DEFAULT_IOU_THRESHOLD: Float = 0.45f
     const val DEFAULT_MAX_DETECTIONS: Int = 20
 }
