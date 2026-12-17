@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Khai báo ứng dụng Android Final (TV3 - Final Sprint):
+     - CAMERA + FOREGROUND_SERVICE_CAMERA cho thu hình nền trong túi đeo.
+     - ACTIVITY_RECOGNITION cho cảm biến TYPE_STEP_DETECTOR trên Android 10+.
+     - VIBRATE cho phản hồi rung Haptic 3 mức HIGH / CRITICAL / FAIL_SAFE.
+     - POST_NOTIFICATIONS cho thông báo Foreground Service trên Android 13+. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-feature
+        android:name="android.hardware.camera.any"
+        android:required="true" />
+
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <!-- Truy vấn dịch vụ TTS & nhận dạng giọng nói cho Voice Onboarding (Android 11+) -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
+    </queries>
+
+    <application
+        android:allowBackup="false"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.BlindNavAssist">
+
+        <activity
+            android:name=".ui.MainActivity"
+            android:exported="true"
+            android:screenOrientation="portrait">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Foreground Service chạy nền CameraX + IMU + Step + Thermal + BlindNavCoreEngine -->
+        <service
+            android:name=".service.CameraForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="camera" />
+    </application>
+
+</manifest>

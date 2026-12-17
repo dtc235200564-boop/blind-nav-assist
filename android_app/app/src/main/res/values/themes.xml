@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Theme Material3 tối giản cho bản dựng khung Ngày 1. -->
+<resources>
+    <style name="Theme.BlindNavAssist" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/accent_primary</item>
+    </style>
+</resources>

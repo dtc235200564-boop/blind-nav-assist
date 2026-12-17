@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Chuỗi hiển thị tiếng Việt cho APK Final (TV3 - Final Sprint). -->
+<resources>
+    <string name="app_name">BlindNav Assist</string>
+    <string name="final_safety_banner">BLINDNAV ASSIST FINAL (ON-DEVICE) — CHỈ DÙNG THỬ NGHIỆM CÓ GIÁM SÁT, KHÔNG THAY THẾ GẬY DÒ ĐƯỜNG.</string>
+    <string name="bluetooth_warning_banner">CẢNH BÁO BLUETOOTH A2DP: Tai nghe Bluetooth gây trễ 150–300 ms. Khuyến nghị dùng loa ngoài hoặc tai nghe có dây / dẫn truyền xương!</string>
+    <string name="pocket_mode_hint">CHẾ ĐỘ BỎ TÚI (MÀN HÌNH TỐI)\nHệ thống dẫn đường vẫn đang chạy nền.\n\nChạm giữ màn hình để thoát.</string>
+    <string name="section_engine">1. BlindNavCoreEngine (TV4) + 2 Model Song song + CSV Telemetry</string>
+    <string name="section_sensors_thermal">2. Bước chân (Step), Nhiệt (Thermal) &amp; Chuyển In/Out (Phím giảm âm lượng 1s)</string>
+    <string name="section_onboarding">3. Voice Onboarding (H_user → h_cam, L_step + Căn góc 10° ± 2°)</string>
+    <string name="section_imu">4. Cảm biến IMU (pitch / roll / yaw) + Gait LPF 1.5 Hz</string>
+    <string name="section_yolo_bench">5. Đo Gate 1 — YOLO26n Benchmark (416px vs 512px, ≥ 15 FPS)</string>
+    <string name="section_npu_spike">6. Đo Gate 1 — NPU Spike Depth LiteRT (L_P95 ≤ 150 ms)</string>
+    <string name="section_fgs">7. Foreground Service &amp; CameraX Portrait 30 FPS 1x</string>
+    <string name="hint_height_cm">Chiều cao (cm), vd 169</string>
+</resources>
