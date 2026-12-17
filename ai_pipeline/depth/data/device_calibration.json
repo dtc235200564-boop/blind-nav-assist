@@ -1,0 +1,36 @@
+{
+  "device_model": "OnePlus Ace 3V",
+  "lens": "DEFAULT_BACK_1X_PORTRAIT",
+  "calibration_status": "PROVISIONAL_SPEC_BASELINE_PENDING_ACE3V_MEASUREMENTS",
+  "depth_model": {
+    "source": "YOLO26N_DEPTH",
+    "file_name": "yolo26n_depth_384.tflite",
+    "input_width": 384,
+    "input_height": 384,
+    "input_layout": "NCHW",
+    "is_single_checkpoint": true
+  },
+  "intrinsics": {
+    "width": 480,
+    "height": 640,
+    "fx": 560.2,
+    "fy": 560.2,
+    "cx": 240.0,
+    "cy": 320.0
+  },
+  "affine": {
+    "INDOOR": {
+      "a": 1.04,
+      "b": -0.08
+    },
+    "OUTDOOR": {
+      "a": 1.12,
+      "b": -0.15
+    }
+  },
+  "roi_inner_ratio": 0.50,
+  "roi_percentile": 25,
+  "head_zone_max_y_norm": 0.33,
+  "head_hazard_threshold_m": 3.0,
+  "dropoff_delta_z_m": 0.40
+}
