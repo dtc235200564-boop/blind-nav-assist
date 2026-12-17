@@ -1,18 +1,33 @@
 package vn.blindnav.core
 
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 
 /** Ba hành lang trước mặt người dùng: Trái / Giữa / Phải. */
 enum class Zone { LEFT, CENTER, RIGHT }
 
+/** FREE = đã nhìn đủ và trống; BLOCKED = có vật cản / hụt chân; UNKNOWN = Depth thiếu, KHÔNG được coi là trống. */
+enum class ZoneStatus { FREE, BLOCKED, UNKNOWN }
+
 /** Trạng thái một hành lang. Khoảng cách tính theo hướng đi (mét). */
 data class ZoneState(
     val zone: Zone,
-    /** true = không có vật cản và không hụt chân trong tầm nhìn trước [FreeSpaceConfig.lookaheadM]. */
+    /**
+     * true = Depth đủ dữ liệu VÀ không có vật cản, không hụt chân trước [FreeSpaceConfig.lookaheadM].
+     * false = bị chặn HOẶC chưa biết; phân biệt bằng [status].
+     */
     val free: Boolean,
     val nearestObstacleM: Double?,
     val nearestDropoffM: Double?,
-)
+) {
+    val status: ZoneStatus
+        get() = when {
+            nearestObstacleM != null || nearestDropoffM != null -> ZoneStatus.BLOCKED
+            free -> ZoneStatus.FREE
+            else -> ZoneStatus.UNKNOWN
+        }
+}
 
 /** Vật cản do Depth phát hiện mà YOLO không gắn nhãn được (vật lạ), hoặc vật ngang đầu (H3). */
 data class DepthHazard(val zone: Zone, val distanceM: Double)
@@ -61,6 +76,8 @@ data class FreeSpaceState(
  * @param headMinHeightM      vật ở cao từ giá trị này trở lên so với mặt đất là "ngang đầu" (gậy không chạm)
  * @param minPixels           cần ít nhất bấy nhiêu điểm mẫu mới tính là có vật (chống nhiễu lẻ tẻ)
  * @param nearPercentile      khoảng cách của vùng = phân vị này của các điểm (10 = gần nhất nhưng bỏ điểm nhiễu)
+ * @param minCoverage         tỉ lệ điểm Depth hợp lệ tối thiểu (riêng phần mặt đất và riêng phần phía trên) để dám
+ *                            kết luận một hành lang là trống; thấp hơn = UNKNOWN
  * @param sampleStep          lấy mẫu mỗi bấy nhiêu pixel của depth map
  */
 data class FreeSpaceConfig(
@@ -74,6 +91,7 @@ data class FreeSpaceConfig(
     val nearPercentile: Double = 10.0,
     val sampleStep: Int = 2,
     val labeledBoxMargin: Float = 0.02f,
+    val minCoverage: Double = 0.6,
 )
 
 /**
@@ -84,6 +102,7 @@ data class FreeSpaceConfig(
  *  - Phần trên ảnh (y ≤ head_zone_max_y_norm), cao ≥ 1 m so với đất, trong 3 m, ở hành lang giữa,
  *    mà bên dưới vẫn trống: vật ngang đầu – H3.
  *  - Điểm vật cản không nằm trong khung YOLO nào: vật lạ không nhãn.
+ *  - Depth bị 0/NaN quá nhiều ở một hành lang: UNKNOWN, không bao giờ coi là trống (không chỉ người dùng né sang đó).
  */
 class FreeSpaceAnalyzer(
     private val calibration: CalibrationConfig,
@@ -97,6 +116,19 @@ class FreeSpaceAnalyzer(
             if (n == data.size) data = data.copyOf(n * 2)
             data[n++] = v
         }
+    }
+
+    /** Đếm tia nhìn đi qua một hành lang: tổng số tia và số tia có Depth hợp lệ. */
+    private class Coverage {
+        var total = 0
+        var valid = 0
+
+        fun add(ok: Boolean) {
+            total++
+            if (ok) valid++
+        }
+
+        fun ratio() = if (total == 0) 0.0 else valid.toDouble() / total
     }
 
     fun analyze(
@@ -116,6 +148,10 @@ class FreeSpaceAnalyzer(
         val dropoffs = Array(nZ) { Bucket() }
         val unlabeled = Array(nZ) { Bucket() }
         val head = Bucket()
+        val groundCoverage = Array(nZ) { Coverage() }
+        val upperCoverage = Array(nZ) { Coverage() }
+        val cosP = cos(Math.toRadians(pitchDeg))
+        val sinP = sin(Math.toRadians(pitchDeg))
         val boxes = labeledBoxes.map { BBox(it.xMin - config.labeledBoxMargin, it.yMin - config.labeledBoxMargin, it.xMax + config.labeledBoxMargin, it.yMax + config.labeledBoxMargin) }
         val step = config.sampleStep.coerceAtLeast(1)
 
@@ -126,10 +162,24 @@ class FreeSpaceAnalyzer(
             while (px < depth.width) {
                 val raw = depth[px, py]
                 px += step
-                if (!(raw > 0f && raw.isFinite())) continue
-                val zC = affine.apply(raw.toDouble())
-                if (zC <= 0.05) continue
                 val xN = (px - step + 0.5) / depth.width
+                val zC = if (raw > 0f && raw.isFinite()) affine.apply(raw.toDouble()) else 0.0
+                val valid = zC > 0.05
+
+                // Điểm hỏng không có khoảng cách nên phải suy ra nó THUỘC hành lang nào từ hướng tia nhìn:
+                // tia chạm mặt đất trong tầm nhìn -> phần mặt đất; còn lại xét tại đúng khoảng lookahead.
+                val rx = (xN * intr.width - intr.cx) / intr.fx
+                val ry = (yN * intr.height - intr.cy) / intr.fy
+                val rayForward = cosP - ry * sinP
+                val rayDown = sinP + ry * cosP
+                if (rayForward > 1e-6) {
+                    val hitsGround = rayDown > 1e-6 && hCamM / rayDown * rayForward <= config.lookaheadM
+                    val scale = if (hitsGround) hCamM / rayDown else config.lookaheadM / rayForward
+                    if (hitsGround || hCamM - scale * rayDown <= config.obstacleMaxHeightM) {
+                        zoneOf(scale * rx)?.let { (if (hitsGround) groundCoverage else upperCoverage)[it].add(valid) }
+                    }
+                }
+                if (!valid) continue
                 val p = CameraGeometry.pointFromDepth(xN, yN, zC, intr, pitchDeg)
                 if (p.forward <= 0.0) continue
                 val zoneIdx = zoneOf(p.lateral) ?: continue
@@ -162,7 +212,10 @@ class FreeSpaceAnalyzer(
         val zones = Zone.entries.map { z ->
             val o = near(obstacles[z.ordinal])
             val d = near(dropoffs[z.ordinal])
-            ZoneState(z, free = o == null && d == null, nearestObstacleM = o, nearestDropoffM = d)
+            val ground = groundCoverage[z.ordinal]
+            val seen = ground.total >= config.minPixels && ground.ratio() >= config.minCoverage &&
+                upperCoverage[z.ordinal].ratio() >= config.minCoverage
+            ZoneState(z, free = seen && o == null && d == null, nearestObstacleM = o, nearestDropoffM = d)
         }
         // H3 chỉ khi bên dưới vật ngang đầu vẫn trống (không phải một vật cản cao từ đất lên như người, tường)
         val headD = near(head)
