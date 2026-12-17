@@ -1,14 +1,18 @@
-"""TV2 Final Sprint: Fit Huber Affine Calibration & Evaluate 4-Method Depth Ablation.
+"""TV2 Final Sprint: Fit Huber Affine, Evaluate 4-Method Ablation & Free-Space.
 
-Matches Kotlin `CameraGeometry` in `core_engine/.../Geometry.kt` and outputs
-`device_calibration.json` compatible with `CalibrationConfig.fromJson()`.
+Matches Kotlin `CameraGeometry` (`Geometry.kt`) and `CalibrationConfig`
+(`CalibrationConfig.kt`), outputs:
+  - `device_calibration.json`
+  - `fusion_test_vectors.json`
+  - `ablation_report.md` (when test rows with `d_raw_m` and `d_horiz_m` are provided)
 
 Usage:
   python ai_pipeline/depth/scripts/fit_affine_and_eval.py \
       --csv ai_pipeline/depth/data/depth_measurement_template.csv \
       --intrinsics ai_pipeline/depth/data/intrinsics.json \
       --out-calib ai_pipeline/depth/data/device_calibration.json \
-      --out-vectors ai_pipeline/depth/data/fusion_test_vectors.json
+      --out-vectors ai_pipeline/depth/data/fusion_test_vectors.json \
+      --out-ablation ai_pipeline/depth/data/ablation_report.md
 """
 
 import argparse
@@ -22,7 +26,7 @@ import numpy as np
 
 
 def fit_huber_affine(d_raw: np.ndarray, z_true: np.ndarray, delta: float = 0.25, n_iter: int = 50) -> Tuple[float, float]:
-    """Fit Z_c = a * D_raw + b using IRLS Huber regression (no external sklearn dependency required)."""
+    """Fit Z_c = a * D_raw + b using IRLS Huber regression."""
     if d_raw.size < 2:
         raise ValueError("Need at least 2 calibration samples to fit affine parameters (a, b).")
     X = np.column_stack([d_raw.astype(np.float64), np.ones_like(d_raw, dtype=np.float64)])
@@ -67,6 +71,61 @@ def ground_point(x_norm: float, y_norm: float, h_cam_m: float, intr: Dict[str, f
     return forward, lateral, h_cam_m, math.hypot(forward, lateral)
 
 
+def analyze_free_space(
+    depth_map: np.ndarray,
+    intr: Dict[str, float],
+    pitch_deg: float,
+    h_cam_m: float,
+    affine_ab: Dict[str, float],
+    head_zone_max_y_norm: float = 0.33,
+    head_hazard_threshold_m: float = 3.0,
+    dropoff_delta_z_m: float = 0.40,
+) -> Dict[str, object]:
+    """Reference Free-Space Corridor (LEFT/CENTER/RIGHT), H3 head-level, and H2 drop-off check."""
+    h, w = depth_map.shape
+    a, b = affine_ab["a"], affine_ab["b"]
+    corridors: Dict[str, float] = {}
+    for name, (x0, x1) in [("LEFT", (0.0, 0.33)), ("CENTER", (0.33, 0.67)), ("RIGHT", (0.67, 1.0))]:
+        c0, c1 = int(x0 * w), int(x1 * w)
+        r0, r1 = int(0.35 * h), int(0.85 * h)
+        patch = depth_map[r0:r1, c0:c1]
+        valid = patch[np.isfinite(patch) & (patch > 0)]
+        if valid.size == 0:
+            corridors[name] = float("inf")
+            continue
+        z_c = max(0.05, a * float(np.percentile(valid, 15)) + b)
+        _, _, _, d_h = point_from_depth(0.5 * (x0 + x1), 0.6, z_c, intr, pitch_deg)
+        corridors[name] = round(d_h, 3)
+
+    # H3 head-level obstacle (top third of image)
+    head_patch = depth_map[: max(1, int(head_zone_max_y_norm * h)), int(0.25 * w) : int(0.75 * w)]
+    head_valid = head_patch[np.isfinite(head_patch) & (head_patch > 0)]
+    head_hazard = False
+    head_dist = None
+    if head_valid.size > 0:
+        z_head = max(0.05, a * float(np.percentile(head_valid, 10)) + b)
+        _, _, _, d_head = point_from_depth(0.5, head_zone_max_y_norm * 0.5, z_head, intr, pitch_deg)
+        head_dist = round(d_head, 3)
+        head_hazard = d_head <= head_hazard_threshold_m
+
+    # H2 drop-off check in bottom-center strip
+    bot_patch = depth_map[int(0.80 * h) : int(0.95 * h), int(0.35 * w) : int(0.65 * w)]
+    bot_valid = bot_patch[np.isfinite(bot_patch) & (bot_patch > 0)]
+    dropoff = False
+    if bot_valid.size > 0:
+        z_bot = max(0.05, a * float(np.median(bot_valid)) + b)
+        _, _, down_m, _ = point_from_depth(0.5, 0.875, z_bot, intr, pitch_deg)
+        dropoff = (down_m - h_cam_m) >= dropoff_delta_z_m
+
+    return {
+        "corridors_m": corridors,
+        "recommended_dir": max(corridors, key=corridors.get),
+        "head_hazard_h3": head_hazard,
+        "head_dist_m": head_dist,
+        "dropoff_h2": dropoff,
+    }
+
+
 def compute_metrics(preds: np.ndarray, gt: np.ndarray) -> Dict[str, float]:
     """Compute MAE (overall, near 0.8-2.5m, far 2.5-5m), AbsRel (%), and delta_1 (%)."""
     valid = np.isfinite(preds) & np.isfinite(gt) & (preds > 0) & (gt > 0)
@@ -86,6 +145,71 @@ def compute_metrics(preds: np.ndarray, gt: np.ndarray) -> Dict[str, float]:
         "abs_rel_pct": round(float(np.mean(err / g) * 100.0), 2),
         "delta_1_pct": round(float(np.mean(ratio < 1.25) * 100.0), 2),
     }
+
+
+def evaluate_ablation(rows: List[Dict[str, str]], intr: Dict[str, float], affine: Dict[str, Dict[str, float]]) -> Dict[str, Dict[str, Dict[str, float]]]:
+    """Evaluate 4 methods (Ground-Plane, Raw Depth, Calibrated Depth, Fusion) for INDOOR and OUTDOOR."""
+    results: Dict[str, Dict[str, Dict[str, float]]] = {}
+    for env_key, env_val in [("INDOOR", "indoor"), ("OUTDOOR", "outdoor")]:
+        test_rows = [
+            r for r in rows
+            if r.get("split") == "test" and r.get("env") == env_val and r.get("d_raw_m") and r.get("d_horiz_m")
+        ]
+        if not test_rows:
+            continue
+        ab = affine[env_key]
+        gt_list, gp_list, raw_list, cal_list, fus_list = [], [], [], [], []
+        for r in test_rows:
+            u_norm = float(r["u_px"]) / intr["width"] if r.get("u_px") else 0.5
+            v_norm = float(r["v_px"]) / intr["height"] if r.get("v_px") else 0.5
+            d_raw = float(r["d_raw_m"])
+            pitch = float(r.get("pitch_deg") or 10.0)
+            h_cam = float(r.get("h_cam_m") or 1.25)
+            gt = float(r["d_horiz_m"])
+
+            _, _, _, d_raw_h = point_from_depth(u_norm, v_norm, d_raw, intr, pitch)
+            z_c = max(0.05, ab["a"] * d_raw + ab["b"])
+            _, _, _, d_cal_h = point_from_depth(u_norm, v_norm, z_c, intr, pitch)
+            gp = ground_point(u_norm, v_norm, h_cam, intr, pitch)
+            d_gp_h = gp[3] if gp is not None else float("nan")
+            # Fusion: blend calibrated depth with ground-plane when ground-plane is valid and <= 3.0m
+            if np.isfinite(d_gp_h) and d_gp_h <= 3.0:
+                d_fus_h = 0.7 * d_cal_h + 0.3 * d_gp_h
+            else:
+                d_fus_h = d_cal_h
+
+            gt_list.append(gt)
+            gp_list.append(d_gp_h)
+            raw_list.append(d_raw_h)
+            cal_list.append(d_cal_h)
+            fus_list.append(d_fus_h)
+
+        gt_arr = np.array(gt_list)
+        results[env_key] = {
+            "1_GroundPlane": compute_metrics(np.array(gp_list), gt_arr),
+            "2_RawDepth": compute_metrics(np.array(raw_list), gt_arr),
+            "3_CalibratedDepth": compute_metrics(np.array(cal_list), gt_arr),
+            "4_Fusion": compute_metrics(np.array(fus_list), gt_arr),
+        }
+    return results
+
+
+def format_ablation_markdown(ablation: Dict[str, Dict[str, Dict[str, float]]]) -> str:
+    """Render ablation evaluation dictionary to Markdown tables."""
+    lines = ["# Bảng Ablation 4 Phương pháp Đo Khoảng cách (TV2)", ""]
+    if not ablation:
+        lines.append("_Chưa có dữ liệu `split=test` kèm `d_raw_m` và `d_horiz_m` để tính Ablation._")
+        return "\n".join(lines)
+    for env_key, methods in ablation.items():
+        lines.append(f"## {env_key}")
+        lines.append("| Phương pháp | N | MAE (0.8–2.5 m) | MAE (2.5–5.0 m) | AbsRel (%) | delta_1 (%) |")
+        lines.append("| :--- | :---: | :---: | :---: | :---: | :---: |")
+        for m_name, m in methods.items():
+            lines.append(
+                f"| `{m_name}` | {m['n']} | {m['mae_0.8_2.5']} | {m['mae_2.5_5.0']} | {m['abs_rel_pct']}% | {m['delta_1_pct']}% |"
+            )
+        lines.append("")
+    return "\n".join(lines)
 
 
 def generate_test_vectors(calib: Dict) -> Dict:
@@ -133,6 +257,7 @@ def main() -> None:
     parser.add_argument("--intrinsics", type=Path, help="intrinsics.json from calibrate_intrinsics.py")
     parser.add_argument("--out-calib", type=Path, required=True, help="Output device_calibration.json")
     parser.add_argument("--out-vectors", type=Path, required=True, help="Output fusion_test_vectors.json")
+    parser.add_argument("--out-ablation", type=Path, help="Optional output ablation_report.md")
     args = parser.parse_args()
 
     if args.intrinsics and args.intrinsics.exists():
@@ -153,6 +278,7 @@ def main() -> None:
         "OUTDOOR": {"a": 1.12, "b": -0.15},
     }
 
+    rows: List[Dict[str, str]] = []
     if args.csv and args.csv.exists():
         with args.csv.open("r", encoding="utf-8-sig", newline="") as f:
             rows = [r for r in csv.DictReader(f) if not r.get("sample_id", "").startswith("EXAMPLE_")]
@@ -192,6 +318,13 @@ def main() -> None:
     args.out_vectors.parent.mkdir(parents=True, exist_ok=True)
     args.out_vectors.write_text(json.dumps(vectors_json, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"Wrote {args.out_vectors} ({len(vectors_json['vectors'])} test vectors)")
+
+    if args.out_ablation:
+        ablation = evaluate_ablation(rows, intr, affine)
+        md = format_ablation_markdown(ablation)
+        args.out_ablation.parent.mkdir(parents=True, exist_ok=True)
+        args.out_ablation.write_text(md, encoding="utf-8")
+        print(f"Wrote {args.out_ablation}")
 
 
 if __name__ == "__main__":
