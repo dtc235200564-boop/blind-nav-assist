@@ -1,7 +1,19 @@
-// Cấu hình build cho module :app (TV3 - Ngày 5 / Thứ 6: Voice Onboarding + IMU Gait LPF + YOLO26n + CameraX FGS + NPU Spike).
-// Sử dụng compileSdk = 37 và buildToolsVersion = 36.0.0 khớp với Android SDK đang cài trên máy.
+// Cấu hình build cho module :app (TV3 - Final Sprint: APK Final 100% On-Device + :core_engine TV4).
 plugins {
     alias(libs.plugins.android.application)
+}
+
+// Tự động đồng bộ Single Source of Truth của TV1 (classes.yaml) và TV2 (device_calibration.json)
+// vào assets lúc build mà không sao chép thừa hay sửa file gốc của thành viên khác.
+val generatedTeamAssetsDir = layout.buildDirectory.get().asFile.resolve("generated/teamAssets")
+val syncTeamConfigsToAssets = tasks.register<Copy>("syncTeamConfigsToAssets") {
+    from(rootProject.file("../ai_pipeline/classes.yaml")) {
+        into("config")
+    }
+    from(rootProject.file("../ai_pipeline/depth/data/device_calibration.json")) {
+        into("config")
+    }
+    into(generatedTeamAssetsDir)
 }
 
 android {
@@ -13,8 +25,8 @@ android {
         applicationId = "com.blindnav.assist"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.5.0-day5-onboarding"
+        versionCode = 2
+        versionName = "1.0.0-final"
     }
 
     buildTypes {
@@ -41,28 +53,41 @@ android {
         noCompress += "tflite"
     }
 
+    sourceSets {
+        getByName("main") {
+            assets.directories.add(generatedTeamAssetsDir.absolutePath)
+        }
+    }
+
     testOptions {
         unitTests.isReturnDefaultValues = true
     }
 }
 
+tasks.named("preBuild") {
+    dependsOn(syncTeamConfigsToAssets)
+}
+
 dependencies {
+    // Module Kotlin thuần của TV4 qua Composite Build (includeBuild("../core_engine"))
+    implementation("vn.blindnav:core_engine")
+
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
     implementation(libs.material)
     implementation(libs.androidx.activity)
     implementation(libs.androidx.constraintlayout)
 
-    // CameraX (Ngày 2 / Thứ 3): ImageAnalysis Portrait 30 FPS, ống kính chính 1x, KEEP_ONLY_LATEST
+    // CameraX: ImageAnalysis Portrait 30 FPS, ống kính chính 1x, KEEP_ONLY_LATEST
     implementation(libs.androidx.camera.core)
     implementation(libs.androidx.camera.camera2)
     implementation(libs.androidx.camera.lifecycle)
     implementation(libs.androidx.camera.view)
 
-    // Foreground Service (Ngày 3 / Thứ 4): gắn vòng đời CameraX vào Service để chạy nền trong túi đeo
+    // Foreground Service: chạy nền CameraX + IMU + CoreEngine trong túi đeo
     implementation(libs.androidx.lifecycle.service)
 
-    // LiteRT + GPU Delegate (Ngày 3 / Thứ 4): NPU Spike đo P50/P95 (L ≤ 150 ms) cho Depth
+    // LiteRT + GPU Delegate: chạy song song YOLO26n VN-12 & Depth trên OnePlus Ace 3V
     implementation(libs.litert)
     implementation(libs.litert.gpu)
     implementation(libs.litert.gpu.api)

@@ -25,6 +25,7 @@ data class ImuTelemetry(
     val rawRollDeg: Double = 0.0,
     val filteredPitchDeg: Double = 0.0,
     val filteredRollDeg: Double = 0.0,
+    val yawDeg: Double = 0.0,
     val withinMountTarget: Boolean = false,
     val gaitLpfCutoffHz: Double = GaitLowPassFilter.DEFAULT_CUTOFF_HZ,
     val gaitLpfDelayMs: Double = 0.0,
@@ -51,6 +52,10 @@ class ImuSensorController(
 
     private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
     private val rotationMatrix = FloatArray(9)
+    private val orientationAngles = FloatArray(3)
+
+    @Volatile
+    private var lastYawDeg: Double = 0.0
 
     @Volatile
     private var activeSource: ImuSensorSource = ImuSensorSource.NONE
@@ -110,6 +115,8 @@ class ImuSensorController(
         val rawOrientation = when (event.sensor.type) {
             Sensor.TYPE_ROTATION_VECTOR -> {
                 SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
+                SensorManager.getOrientation(rotationMatrix, orientationAngles)
+                lastYawDeg = Math.toDegrees(orientationAngles[0].toDouble())
                 ChestOrientationMath.fromRotationMatrix3x3(rotationMatrix)
             }
 
@@ -137,6 +144,7 @@ class ImuSensorController(
                 rawRollDeg = rawOrientation.rollDeg,
                 filteredPitchDeg = filtered.pitchDeg,
                 filteredRollDeg = filtered.rollDeg,
+                yawDeg = lastYawDeg,
                 withinMountTarget = filtered.isWithinMountTarget,
                 gaitLpfCutoffHz = gaitFilter.cutoffHz,
                 gaitLpfDelayMs = gaitFilter.nominalDelayMs,

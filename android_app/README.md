@@ -1,40 +1,52 @@
-# android_app/ — TV3 (Android & UX)
+# android_app/ — TV3 (Android App Final & Eyes-Free UX)
 
-Project Android Native (Kotlin, Gradle Wrapper) cho Hệ thống Hỗ trợ Di chuyển Thông minh dành cho Người Khiếm thị.
+Ứng dụng Android Native (Kotlin, Gradle Wrapper `9.6.0`) chạy **100% On-Device** tích hợp trực tiếp module **`:core_engine`** (`BlindNavCoreEngine.kt`) của TV4, bộ nhãn **VN-12** (`ai_pipeline/classes.yaml`) của TV1 và cấu hình hiệu chuẩn (`device_calibration.json`) của TV2 cho thiết bị chuẩn **OnePlus Ace 3V**.
 
-> **Trạng thái hiện tại: Ngày 5 – Thứ 6, Tuần 1 (Hoàn thiện toàn bộ phần độc lập Tuần 1 của TV3: Voice Onboarding + IMU Gait LPF + CameraX 30 FPS 1x Foreground Service + LiteRT NPU Spike Depth + YOLO26n COCO Benchmark + Contracts v1.0 + Mock end-to-end).**
-> Các tính năng Tuần 2 (`TYPE_STEP_DETECTOR`, `SoundPool`, rung `VibrationEffect`, `Thermal API`, `QualityGate`) chưa triển khai ở Tuần 1. **Không sử dụng để hỗ trợ di chuyển thực tế.**
+> **Trạng thái: APK Final (`1.0.0-final`) trên nhánh `feature/tv3-app-final`.**
+> Mặc định chạy **On-Device thật** (đã tắt chế độ MOCK mặc định; chỉ giữ nút bật Debug Mock phụ khi test không có `.tflite`).
 
-## Ghi chú cấu trúc mã nguồn (Cập nhật Ngày 5 / Thứ 6)
+## Kiến trúc & Ghi chú File Chính
 
-### Cấu hình Gradle & Manifest
-- `gradle/libs.versions.toml`, `app/build.gradle.kts`: AGP `9.4.1`, Gradle `9.6.0`, CameraX `1.4.2`, Lifecycle Service `2.10.0`, LiteRT `1.4.2` (`litert`, `litert-gpu`, `litert-gpu-api`), `noCompress += "tflite"`, `versionName = "0.5.0-day5-onboarding"`.
-- `app/src/main/AndroidManifest.xml`: Quyền `CAMERA`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_CAMERA`, `POST_NOTIFICATIONS`; `<queries>` cho TTS & Speech Recognizer; khóa `portrait`; khai báo `CameraForegroundService` (`foregroundServiceType="camera"`).
+### 1. Kết nối Monorepo (`settings.gradle.kts`, `app/build.gradle.kts`)
+- Nhúng trực tiếp `include(":core_engine")` trỏ tới `../core_engine` của TV4.
+- Task Gradle `syncTeamConfigsToAssets` tự động đóng gói `../ai_pipeline/classes.yaml` và `../ai_pipeline/depth/data/device_calibration.json` vào `assets/config/` lúc build (vẫn ưu tiên file ghi đè nếu đẩy bằng `adb push` vào `/files/models/`).
 
-### Mã nguồn Kotlin (`app/src/main/java/com/blindnav/assist/`)
-- `time/MonotonicClock.kt`: Đồng hồ đơn điệu `SystemClock.elapsedRealtimeNanos()`.
-- `onboarding/UserProfileMath.kt`: Tính `h_cam = 0.74 × H_user` và `L_step = 0.415 × H_user` từ chiều cao người dùng (cm/m).
-- `onboarding/VoiceHeightParser.kt`: Phân tích câu nói / chuỗi nhập chiều cao tiếng Việt (`"170"`, `"1m68"`, `"1 mét 70"`, `"một mét sáu lăm"`...).
-- `onboarding/MountAlignmentAdvisor.kt`: Máy trạng thái hướng dẫn căn góc không nhìn màn hình (`pitch 10° ± 2°`, `|roll| ≤ 5°`), yêu cầu giữ yên 2.0 giây trước khi xác nhận hoàn tất, có cooldown 2.2 giây chống lặp giọng.
-- `onboarding/OnboardingPreferences.kt`: Lưu bền vững `H_user` và trạng thái căn góc vào `SharedPreferences`.
-- `onboarding/VoiceOnboardingController.kt`: Điều khiển Android `TextToSpeech` (`vi-VN`, fallback mặc định) và `RecognizerIntent` cho luồng Onboarding.
-- `sensor/{ChestOrientationMath.kt, GaitLowPassFilter.kt, ImuSensorController.kt}`: Đọc IMU `pitch`/`roll` tư thế đeo ngực + bộ lọc thông thấp nhịp bước `1.5 Hz`, đổ dữ liệu thật vào `FramePacket.imu`.
-- `ml/{YoloInputPreprocessor.kt, YoloPostProcessor.kt, Yolo26nLiteRtDetector.kt, YoloBenchmarkRunner.kt}`: Tiền xử lý `NCHW [1,3,H,W]` / `NHWC`, giải mã `[1,84,N]` + lọc 6 lớp COCO + NMS nhẹ và benchmark FPS 416 vs 512.
-- `camera/{CameraFpsTracker.kt, CameraTimestampNormalizer.kt, CameraXController.kt}`: CameraX Portrait 30 FPS 1x `STRATEGY_KEEP_ONLY_LATEST`, `YUV_420_888`.
-- `service/{AppPipelineSession.kt, CameraForegroundService.kt}`: Foreground Service duy trì CameraX + IMU chạy nền trong túi đeo.
-- `benchmark/{BenchmarkStats.kt, LiteRtNpuSpikeRunner.kt}`: Bộ đo NPU Spike Depth (`P50 / P95 L ≤ 150 ms`) cho Gate 1.
-- `contract/*`, `mock/*`, `pipeline/*`, `ui/*`: Kết nối `contracts/` v1.0, Mock Detector/Depth, điều phối pipeline và giao diện kiểm thử.
+### 2. Luồng On-Device Trong `CameraForegroundService`
+- `camera/{CameraXController, CameraFpsTracker, CameraTimestampNormalizer}`: CameraX Portrait 30 FPS 1x (`zoomRatio = 1.0f`), `YUV_420_888`, `STRATEGY_KEEP_ONLY_LATEST`, chuẩn hóa `SystemClock.elapsedRealtimeNanos()`.
+- `ml/TeamConfigLoader.kt`: Nạp `ClassRegistry` (VN-12) & `CalibrationConfig` (OnePlus Ace 3V).
+- `ml/YuvFrameConverter.kt`: Tách kênh Y cho `QualityGate` và chuyển `YUV_420_888` xoay Portrait sang Direct `ByteBuffer` (`NCHW`/`NHWC`) không cấp phát Bitmap rác.
+- `ml/Yolo26nLiteRtDetector.kt` + `ml/YoloPostProcessor.kt`: Suy luận YOLO26n VN-12 (`[1, 16, N]`) & COCO (`[1, 84, N]`) + Greedy NMS, chạy luồng nền `YoloInferenceThread` (15–20 FPS).
+- `ml/DepthLiteRtEstimator.kt`: Suy luận Depth LiteRT (hỗ trợ cả 1 checkpoint chung `YOLO26n-depth` lẫn 2 checkpoint Indoor/Outdoor `Depth-Anything-V2`), chạy song song trên `DepthInferenceThread` (5–8 FPS).
+- `ml/FpsBudgetController.kt`: Tự hạ nhịp FPS YOLO/Depth theo `Mode` (`NORMAL / MODERATE / SEVERE`).
+- `service/CameraForegroundService.kt`: Gọi trực tiếp **`BlindNavCoreEngine`** (`onCameraFrame`, `onDetections`, `onDepthMap`, `onStepDetected`, `onThermalModeChanged`, `onEnvironmentChanged`, và `onWatchdogTick` mỗi 100 ms).
 
-### Hướng dẫn nạp file `.tflite` đo thực tế (không cần build lại APK)
+### 3. Cảm biến, Chuyển chế độ & Voice Onboarding
+- `sensor/{ChestOrientationMath, GaitLowPassFilter, ImuSensorController}`: Đọc `pitch`, `roll`, `yaw` + lọc bước chân `1.5 Hz`.
+- `sensor/StepSensorController.kt`: `TYPE_STEP_DETECTOR` + tự fallback sang đỉnh gia tốc kế nếu thiếu hoặc trễ `> 300 ms`.
+- `sensor/ThermalMonitorController.kt`: `PowerManager.OnThermalStatusChangedListener` + nhiệt độ pin `BatteryManager`.
+- `sensor/AmbientLightAndVolumeToggle.kt`: Giữ phím giảm âm lượng **1 giây** đổi `INDOOR ↔ OUTDOOR`; `TYPE_LIGHT` chỉ gợi ý nhắc nhẹ.
+- `onboarding/*`: Nhập chiều cao `H_user` bằng giọng nói/nút ±1 cm (`h_cam = 0.74·H`, `L_step = 0.415·H`) + căn góc TTS `10° ± 2°`, `|roll| ≤ 5°`.
+
+### 4. Phản hồi Không cần nhìn, Debug Overlay & CSV Telemetry
+- `feedback/AudioFeedbackController.kt` + `res/raw/clip_{stop,left,right,motorbike,stairs,pothole}.wav`: `SoundPool` nạp sẵn 6 clip `≤ 300 ms` (không gọi TTS khi cảnh báo gấp), có cảnh báo Bluetooth A2DP và nút tổng hợp 6 clip giọng Việt offline.
+- `feedback/HapticFeedbackController.kt`: 3 mẫu rung (`HIGH` 1 nhịp, `CRITICAL` 3 nhịp, `FAIL_SAFE` 400 ms).
+- `ui/DebugOverlayView.kt`: Vẽ đè BBox + nhãn VN-12 + `d_horiz` (m) + 3 hành lang Free-Space + thanh HUD, đi kèm nút **"Màn hình tối bỏ túi"**.
+- `telemetry/TelemetryCsvLogger.kt`: Xuất file CSV chuẩn **15 cột** vào `/sdcard/Android/data/com.blindnav.assist/files/telemetry/*.csv` cho TV4 đo 45 phút & độ trễ vật lý.
+
+## Lệnh Build, Test & Triển khai lên OnePlus Ace 3V
 ```powershell
-adb push yolo26n_coco_416_fp32.tflite /sdcard/Android/data/com.blindnav.assist/files/models/
-adb push yolo26n_coco_512_fp32.tflite /sdcard/Android/data/com.blindnav.assist/files/models/
-adb push depth_anything_v2_metric_small_308.tflite /sdcard/Android/data/com.blindnav.assist/files/models/
+# 1. Build & chạy toàn bộ Unit Test cả :core_engine và :app
+cd D:\HOCMAY\blind-nav-assist\android_app
+.\gradlew.bat :core_engine:test :app:testDebugUnitTest :app:assembleDebug
+
+# 2. Cài APK Final lên OnePlus Ace 3V
+adb install -r app\build\outputs\apk\debug\app-debug.apk
+
+# 3. Đẩy model .tflite thật (TV1 & TV2) vào máy
+adb push yolo26n_vn12_fp32.tflite /sdcard/Android/data/com.blindnav.assist/files/models/
 adb push yolo26n_depth_384.tflite /sdcard/Android/data/com.blindnav.assist/files/models/
-```
 
-### Lệnh build và kiểm thử
-```powershell
-cd android_app
-.\gradlew.bat testDebugUnitTest assembleDebug
+# 4. Kéo log Gate 1 và CSV Telemetry 45 phút cho TV4
+adb pull /sdcard/Android/data/com.blindnav.assist/files/benchmark_logs D:\HOCMAY\gate1_logs
+adb pull /sdcard/Android/data/com.blindnav.assist/files/telemetry      D:\HOCMAY\telemetry_csv
 ```

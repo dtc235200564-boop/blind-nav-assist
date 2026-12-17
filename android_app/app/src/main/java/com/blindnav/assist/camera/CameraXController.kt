@@ -70,7 +70,7 @@ data class CameraTelemetry(
 class CameraXController(
     private val context: Context,
     private val clock: MonotonicClock = AndroidMonotonicClock(),
-    private val onFrameReady: (FrameImageMeta, Long, CameraTelemetry) -> Unit,
+    private val onFrameReady: (ImageProxy, FrameImageMeta, Long, CameraTelemetry) -> Unit,
     private val onStatusChanged: (CameraTelemetry) -> Unit
 ) {
     private val analysisExecutor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
@@ -262,7 +262,7 @@ class CameraXController(
                 timestampSource = normalized.source.label
             )
 
-            onFrameReady(meta, normalized.timestampNs, telemetry)
+            onFrameReady(imageProxy, meta, normalized.timestampNs, telemetry)
         } finally {
             // Bắt buộc đóng ImageProxy ngay sau khi xử lý để KEEP_ONLY_LATEST không bị nghẽn luồng.
             imageProxy.close()

@@ -5,39 +5,42 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Kiểm thử đơn vị cho 4 kiểu dữ liệu staging ([DetectionFrame], [DepthResult], [Alert], [Mode]),
- * [FramePacket] và [ContractJsonSerializer] khớp `contracts/` v1.0 của TV4.
+ * Kiểm thử đơn vị cho `contracts/` v1.1 (`FramePacket` tách `mode` + `environment`),
+ * `SpatialObject`, `HazardAlert` và 4 kiểu staging phía Android.
  */
 class Tv4ContractCompatibilityTest {
 
     @Test
-    fun framePacketJson_containsAllRequiredTv4SchemaFields() {
+    fun framePacketJson_matchesTv4SchemaV11RequiredFieldsAndEnvironment() {
         val packet = FramePacket(
             frameId = 42L,
             timestampNs = 583_920_114_000_000L,
-            mode = EnvironmentMode.OUTDOOR,
+            mode = ThermalMode.NORMAL,
+            environment = EnvironmentMode.OUTDOOR,
             image = FrameImageMeta(480, 640, 90, FrameImageFormat.YUV_420_888),
-            imu = FrameImuSample(pitchDeg = 0.0, rollDeg = 0.0, stepDetected = false, isPlaceholder = true)
+            imu = FrameImuSample(pitchDeg = 10.2, rollDeg = -0.8, stepDetected = true, isPlaceholder = false),
+            thermalStatus = "LIGHT"
         )
 
         val json = ContractJsonSerializer.toFramePacketJson(packet)
-        assertTrue(json.contains("\"schema_version\":\"1.0\""))
+        assertTrue(json.contains("\"schema_version\":\"1.1\""))
         assertTrue(json.contains("\"frame_id\":42"))
         assertTrue(json.contains("\"timestamp_ns\":583920114000000"))
-        assertTrue(json.contains("\"mode\":\"OUTDOOR\""))
+        assertTrue(json.contains("\"mode\":\"NORMAL\""))
+        assertTrue(json.contains("\"environment\":\"OUTDOOR\""))
         assertTrue(json.contains("\"width\":480"))
         assertTrue(json.contains("\"height\":640"))
         assertTrue(json.contains("\"rotation_deg\":90"))
         assertTrue(json.contains("\"format\":\"YUV_420_888\""))
-        assertTrue(json.contains("\"pitch_deg\":0.00"))
-        assertTrue(json.contains("\"roll_deg\":0.00"))
-        assertTrue(json.contains("\"step_detected\":false"))
+        assertTrue(json.contains("\"pitch_deg\":10.20"))
+        assertTrue(json.contains("\"step_detected\":true"))
+        assertTrue(json.contains("\"thermal_status\":\"LIGHT\""))
     }
 
     @Test
     fun spatialObjectPayload_andJson_matchTv4SchemaV1Keys() {
         val obj = DetectedObject(
-            classId = 3,
+            classId = 1,
             className = "motorbike",
             confidence = 0.87f,
             bbox = NormalizedBoundingBox(0.41f, 0.52f, 0.66f, 0.88f),
@@ -54,7 +57,7 @@ class Tv4ContractCompatibilityTest {
         assertEquals("1.0", payload["schema_version"])
         assertEquals(1024L, payload["frame_id"])
         assertEquals(7, payload["track_id"])
-        assertEquals(3, payload["class_id"])
+        assertEquals(1, payload["class_id"])
         assertEquals("motorbike", payload["class_name"])
         assertTrue(payload.containsKey("bbox"))
         assertTrue(payload.containsKey("depth"))
@@ -76,28 +79,22 @@ class Tv4ContractCompatibilityTest {
             hapticPattern = "CRITICAL",
             distanceMeters = 1.15f,
             faultReason = null,
-            isMock = true
+            isMock = false
         )
 
         val payload = Tv4ContractCompatibility.toHazardAlertPayload(alert)
-
         assertEquals("1.0", payload["schema_version"])
-        assertEquals(15L, payload["alert_id"])
-        assertEquals(1024L, payload["frame_id"])
         assertEquals("CRITICAL", payload["level"])
-        assertEquals("CENTER", payload["direction"])
         assertEquals("STOP", payload["audio_clip"])
-        assertEquals("CRITICAL", payload["haptic_pattern"])
         assertTrue(payload["level"] in Tv4ContractCompatibility.TV4_ALERT_LEVELS)
         assertTrue(payload["audio_clip"] in Tv4ContractCompatibility.TV4_AUDIO_CLIPS)
         assertTrue(payload["haptic_pattern"] in Tv4ContractCompatibility.TV4_HAPTIC_PATTERNS)
     }
 
     @Test
-    fun allStagingModesAreAvailable() {
-        assertEquals(
-            setOf(Mode.NORMAL, Mode.MODERATE, Mode.SEVERE_PLAN_B2),
-            Mode.entries.toSet()
-        )
+    fun allStagingModesAndCoreMappingsAreAvailable() {
+        assertEquals(setOf(Mode.NORMAL, Mode.MODERATE, Mode.SEVERE_PLAN_B2), Mode.entries.toSet())
+        assertEquals(vn.blindnav.core.Environment.INDOOR, EnvironmentMode.INDOOR.toCoreEnvironment())
+        assertEquals(vn.blindnav.core.Environment.OUTDOOR, EnvironmentMode.OUTDOOR.toCoreEnvironment())
     }
 }

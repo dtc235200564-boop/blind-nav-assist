@@ -8,6 +8,7 @@ import com.blindnav.assist.contract.FrameImageMeta
 import com.blindnav.assist.contract.FrameImuSample
 import com.blindnav.assist.contract.FramePacket
 import com.blindnav.assist.contract.Mode
+import com.blindnav.assist.contract.ThermalMode
 import com.blindnav.assist.contract.Tv4ContractCompatibility
 import com.blindnav.assist.mock.depth.DepthEstimator
 import com.blindnav.assist.mock.detector.ObjectDetector
@@ -172,11 +173,17 @@ class MockPipelineCoordinator(
             lastFrameTimestampNs = capturedTimestampNs
         }
 
-        // Bước 1: Đóng gói FramePacket theo contracts/frame_packet.schema.json v1.0 (kèm IMU thật sau Gait LPF)
+        // Bước 1: Đóng gói FramePacket theo contracts/frame_packet.schema.json v1.1 (tách mode nhiệt & environment)
+        val thermalMode = when (modeSnapshot) {
+            Mode.NORMAL -> ThermalMode.NORMAL
+            Mode.MODERATE -> ThermalMode.MODERATE
+            Mode.SEVERE_PLAN_B2 -> ThermalMode.SEVERE
+        }
         val framePacket = FramePacket(
             frameId = frameId,
             timestampNs = capturedTimestampNs,
-            mode = envModeSnapshot,
+            mode = thermalMode,
+            environment = envModeSnapshot,
             image = imageMeta,
             imu = imuSnapshot
         )

@@ -1,20 +1,47 @@
 package com.blindnav.assist.contract
 
+import vn.blindnav.core.Environment
+import vn.blindnav.core.Mode as CoreMode
 import java.util.Locale
 
 /**
- * Các kiểu dữ liệu Kotlin ánh xạ trực tiếp từ thư mục `contracts/` v1.0 của TV4
- * để app khung (TV3 - Ngày 2 / Thứ 3) kết nối end-to-end mà KHÔNG sửa file schema của TV4:
- * - `contracts/frame_packet.schema.json` -> [FramePacket]
- * - `contracts/spatial_object.schema.json` -> [SpatialObjectContract]
- * - `contracts/hazard_alert.schema.json` -> giữ sẵn qua [Alert] + [Tv4ContractCompatibility]
+ * Các kiểu dữ liệu Kotlin đồng bộ 100% với `contracts/` v1.1 trong monorepo (TV3 - Final Sprint):
+ * - `contracts/frame_packet.schema.json` v1.1: tách rõ `mode` (`NORMAL/MODERATE/SEVERE`) và
+ *   `environment` (`INDOOR/OUTDOOR`).
+ * - `contracts/spatial_object.schema.json` v1.0 & `contracts/hazard_alert.schema.json` v1.0.
  */
 
-/** Chế độ môi trường khớp đúng enum `mode` trong `contracts/frame_packet.schema.json`. */
+/** Môi trường di chuyển khớp `contracts/frame_packet.schema.json` v1.1 & `vn.blindnav.core.Environment`. */
 enum class EnvironmentMode {
     INDOOR,
-    OUTDOOR,
-    OUTDOOR_BUSY
+    OUTDOOR;
+
+    fun toCoreEnvironment(): Environment = when (this) {
+        INDOOR -> Environment.INDOOR
+        OUTDOOR -> Environment.OUTDOOR
+    }
+
+    companion object {
+        fun fromCore(env: Environment): EnvironmentMode = when (env) {
+            Environment.INDOOR -> INDOOR
+            Environment.OUTDOOR -> OUTDOOR
+        }
+    }
+}
+
+/** Chế độ tải/nhiệt khớp `contracts/frame_packet.schema.json` v1.1 & `vn.blindnav.core.Mode`. */
+enum class ThermalMode(val coreMode: CoreMode) {
+    NORMAL(CoreMode.NORMAL),
+    MODERATE(CoreMode.MODERATE),
+    SEVERE(CoreMode.SEVERE);
+
+    companion object {
+        fun fromCore(mode: CoreMode): ThermalMode = when (mode) {
+            CoreMode.NORMAL -> NORMAL
+            CoreMode.MODERATE -> MODERATE
+            CoreMode.SEVERE -> SEVERE
+        }
+    }
 }
 
 /** Định dạng ảnh đầu ra của CameraX khớp đúng enum `image.format` trong `contracts/frame_packet.schema.json`. */
@@ -42,15 +69,12 @@ data class FrameImageMeta(
     }
 }
 
-/**
- * Giá trị IMU giữ chỗ (placeholder) cho Ngày 2 / Thứ 3 để đảm bảo [FramePacket] hợp lệ theo
- * `contracts/frame_packet.schema.json` trong khi cảm biến IMU thật + Gait LPF được tích hợp vào Thứ 5.
- */
+/** Mẫu IMU đã qua Gait LPF đưa vào [FramePacket.imu]. */
 data class FrameImuSample(
     val pitchDeg: Double = 0.0,
     val rollDeg: Double = 0.0,
     val stepDetected: Boolean = false,
-    val isPlaceholder: Boolean = true
+    val isPlaceholder: Boolean = false
 ) {
     init {
         require(pitchDeg in -90.0..90.0) { "pitchDeg phải nằm trong [-90, 90]" }
@@ -59,59 +83,69 @@ data class FrameImuSample(
 }
 
 /**
- * Bản ghi FramePacket phía Android khớp `contracts/frame_packet.schema.json` (schema_version = "1.0").
+ * Bản ghi FramePacket phía Android khớp 100% `contracts/frame_packet.schema.json` v1.1.
  */
 data class FramePacket(
-    val schemaVersion: String = Tv4ContractCompatibility.TV4_SCHEMA_VERSION,
+    val schemaVersion: String = FRAME_PACKET_SCHEMA_VERSION,
     val frameId: Long,
     val timestampNs: Long,
-    val mode: EnvironmentMode,
+    val mode: ThermalMode = ThermalMode.NORMAL,
+    val environment: EnvironmentMode = EnvironmentMode.OUTDOOR,
     val image: FrameImageMeta,
-    val imu: FrameImuSample = FrameImuSample()
+    val imu: FrameImuSample = FrameImuSample(),
+    val thermalStatus: String? = null
 ) {
     init {
-        require(schemaVersion == Tv4ContractCompatibility.TV4_SCHEMA_VERSION) {
-            "schemaVersion phải là ${Tv4ContractCompatibility.TV4_SCHEMA_VERSION}"
+        require(schemaVersion == FRAME_PACKET_SCHEMA_VERSION) {
+            "schemaVersion phải là $FRAME_PACKET_SCHEMA_VERSION"
         }
         require(frameId >= 0L) { "frameId phải >= 0" }
         require(timestampNs >= 0L) { "timestampNs phải >= 0" }
     }
+
+    companion object {
+        const val FRAME_PACKET_SCHEMA_VERSION: String = "1.1"
+    }
 }
 
 /**
- * Bộ chuyển đổi JSON nhẹ (không cần thư viện ngoài) xuất chuỗi JSON hợp lệ theo schema v1.0 của TV4
- * để kiểm chứng tích hợp và ghi log cấu trúc.
+ * Bộ chuyển đổi JSON xuất chuỗi hợp lệ theo `contracts/frame_packet.schema.json` v1.1
+ * và `contracts/spatial_object.schema.json` v1.0.
  */
 object ContractJsonSerializer {
 
     /**
-     * Xuất [FramePacket] sang JSON khớp 100% `contracts/frame_packet.schema.json` (additionalProperties=false).
+     * Xuất [FramePacket] sang JSON khớp 100% `contracts/frame_packet.schema.json` v1.1 (additionalProperties=false).
      */
     fun toFramePacketJson(packet: FramePacket): String {
+        val devicePart = if (packet.thermalStatus != null) {
+            ",\"device\":{\"thermal_status\":\"${packet.thermalStatus}\"}"
+        } else {
+            ""
+        }
         return String.format(
             Locale.US,
-            "{\"schema_version\":\"%s\",\"frame_id\":%d,\"timestamp_ns\":%d,\"mode\":\"%s\"," +
+            "{\"schema_version\":\"%s\",\"frame_id\":%d,\"timestamp_ns\":%d," +
+                "\"mode\":\"%s\",\"environment\":\"%s\"," +
                 "\"image\":{\"width\":%d,\"height\":%d,\"rotation_deg\":%d,\"format\":\"%s\"}," +
-                "\"imu\":{\"pitch_deg\":%.2f,\"roll_deg\":%.2f,\"step_detected\":%s}}",
+                "\"imu\":{\"pitch_deg\":%.2f,\"roll_deg\":%.2f,\"step_detected\":%s}%s}",
             packet.schemaVersion,
             packet.frameId,
             packet.timestampNs,
             packet.mode.name,
+            packet.environment.name,
             packet.image.width,
             packet.image.height,
             packet.image.rotationDeg,
             packet.image.format.name,
             packet.imu.pitchDeg,
             packet.imu.rollDeg,
-            packet.imu.stepDetected
+            packet.imu.stepDetected,
+            devicePart
         )
     }
 
-    /**
-     * Xuất một vật thể phát hiện + khoảng cách giả lập sang JSON khớp khóa của `contracts/spatial_object.schema.json`.
-     * Lưu ý: ở chế độ MOCK Ngày 2, trường `depth` chỉ xuất khi [includeDepth] = true (dùng `PLAN_B` khi kiểm thử
-     * strict schema hoặc ghi rõ cờ MOCK ở lớp log).
-     */
+    /** Xuất một vật thể phát hiện + khoảng cách sang JSON khớp `contracts/spatial_object.schema.json` v1.0. */
     fun toSpatialObjectJson(
         frameId: Long,
         detected: DetectedObject,

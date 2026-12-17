@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Khai báo ứng dụng Android (TV3 - Ngày 3 / Thứ 4):
-     - Quyền CAMERA + khóa Portrait cho CameraX 1x.
-     - Quyền FOREGROUND_SERVICE, FOREGROUND_SERVICE_CAMERA và POST_NOTIFICATIONS cho CameraForegroundService
-       giữ camera hoạt động ổn định khi thiết bị nằm trong túi đeo ngực. -->
+<!-- Khai báo ứng dụng Android Final (TV3 - Final Sprint):
+     - CAMERA + FOREGROUND_SERVICE_CAMERA cho thu hình nền trong túi đeo.
+     - ACTIVITY_RECOGNITION cho cảm biến TYPE_STEP_DETECTOR trên Android 10+.
+     - VIBRATE cho phản hồi rung Haptic 3 mức HIGH / CRITICAL / FAIL_SAFE.
+     - POST_NOTIFICATIONS cho thông báo Foreground Service trên Android 13+. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-feature
@@ -13,8 +14,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+    <uses-permission android:name="android.permission.VIBRATE" />
 
-    <!-- Khai báo truy vấn dịch vụ TTS & nhận dạng giọng nói cho Onboarding trên Android 11+ -->
+    <!-- Truy vấn dịch vụ TTS & nhận dạng giọng nói cho Voice Onboarding (Android 11+) -->
     <queries>
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
@@ -43,7 +46,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Foreground Service chuyên dụng cho CameraX khi chạy nền / khóa màn hình trong túi đeo -->
+        <!-- Foreground Service chạy nền CameraX + IMU + Step + Thermal + BlindNavCoreEngine -->
         <service
             android:name=".service.CameraForegroundService"
             android:exported="false"
