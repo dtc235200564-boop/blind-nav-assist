@@ -1,0 +1,19 @@
+{
+  "version": "1.0",
+  "num_classes": 12,
+  "default_imgsz": 512,
+  "classes": [
+    { "id": 0,  "name": "person",               "label_vi": "Người",           "tier": 1, "risk_weight": 1.0, "audio_clip": "STOP", "ground_contact": true, "step_memory": false, "coco_id": 0  },
+    { "id": 1,  "name": "motorbike",            "label_vi": "Xe máy",          "tier": 1, "risk_weight": 1.5, "audio_clip": "STOP", "ground_contact": true, "step_memory": false, "coco_id": 3  },
+    { "id": 2,  "name": "car",                  "label_vi": "Ô tô",            "tier": 1, "risk_weight": 1.6, "audio_clip": "STOP", "ground_contact": true, "step_memory": false, "coco_id": 2  },
+    { "id": 3,  "name": "electric_pole",        "label_vi": "Cột điện",        "tier": 2, "risk_weight": 1.2, "audio_clip": "STOP", "ground_contact": true, "step_memory": false, "coco_id": null },
+    { "id": 4,  "name": "construction_barrier", "label_vi": "Rào chắn",        "tier": 2, "risk_weight": 1.2, "audio_clip": "STOP", "ground_contact": true, "step_memory": false, "coco_id": null },
+    { "id": 5,  "name": "pothole",              "label_vi": "Ổ gà",            "tier": 3, "risk_weight": 1.4, "audio_clip": "STOP", "ground_contact": true, "step_memory": true,  "coco_id": null },
+    { "id": 6,  "name": "stairs_up",            "label_vi": "Cầu thang lên",   "tier": 2, "risk_weight": 1.1, "audio_clip": "STOP", "ground_contact": true, "step_memory": false, "coco_id": null },
+    { "id": 7,  "name": "stairs_down",          "label_vi": "Cầu thang xuống", "tier": 3, "risk_weight": 1.6, "audio_clip": "STOP", "ground_contact": true, "step_memory": true,  "coco_id": null },
+    { "id": 8,  "name": "curb",                 "label_vi": "Bậc thềm",        "tier": 3, "risk_weight": 1.1, "audio_clip": "STOP", "ground_contact": true, "step_memory": true,  "coco_id": null },
+    { "id": 9,  "name": "crosswalk",            "label_vi": "Vạch qua đường",  "tier": 2, "risk_weight": 0.4, "audio_clip": "NONE", "ground_contact": true, "step_memory": false, "coco_id": null },
+    { "id": 10, "name": "chair",                "label_vi": "Ghế",             "tier": 1, "risk_weight": 0.8, "audio_clip": "STOP", "ground_contact": true, "step_memory": false, "coco_id": 56 },
+    { "id": 11, "name": "table",                "label_vi": "Bàn",             "tier": 1, "risk_weight": 0.8, "audio_clip": "STOP", "ground_contact": true, "step_memory": false, "coco_id": 60 }
+  ]
+}

@@ -1,0 +1,5 @@
+sample_id,split,env,location_id,image_file,target_pos,u_px,v_px,d_laser_m,d_horiz_m,pitch_deg,roll_deg,h_cam_m,object_label,note
+EXAMPLE_IN_CAL_001,calib,indoor,A,calib_in_A_001.jpg,center,540,960,1.85,1.82,10.2,0.5,1.32,wall_target,Mau vi du: xoa dong EXAMPLE_ khi do that; laser do tai tam anh (0.8-5m)
+EXAMPLE_IN_TST_001,test,indoor,B,test_in_B_001.jpg,off_center,320,1040,2.40,2.36,9.8,-0.8,1.32,chair,Mau vi du: tach dia diem B khac han A; do d_horiz lech ria
+EXAMPLE_OUT_CAL_001,calib,outdoor,A,calib_out_A_001.jpg,center,540,960,3.20,3.15,10.0,0.2,1.35,pillar,Mau vi du: outdoor calib tai dia diem A; laser tam anh
+EXAMPLE_OUT_TST_001,test,outdoor,C,test_out_C_001.jpg,off_center,780,1120,4.10,4.03,10.5,1.1,1.35,motorbike,Mau vi du: tach dia diem C khac han A; do d_horiz lech ria

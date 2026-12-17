@@ -1,0 +1,36 @@
+{
+  "model_family": "yolo26n",
+  "stage": "week1_coco6_baseline",
+  "target_device": "OnePlus Ace 3V (Snapdragon 7+ Gen 3)",
+  "recommended_imgsz": 512,
+  "conf_threshold": 0.35,
+  "iou_nms_threshold": 0.45,
+  "allowed_coco_classes": {
+    "0": "Người",
+    "1": "Xe đạp",
+    "2": "Ô tô",
+    "3": "Xe máy",
+    "56": "Ghế",
+    "60": "Bàn"
+  },
+  "variants": {
+    "416": {
+      "file": "yolo26n_coco_416_fp32.tflite",
+      "input_shape": [1, 3, 416, 416],
+      "input_layout": "NCHW",
+      "input_range": "float32 [0.0, 1.0] RGB",
+      "output_shape": [1, 84, 3549],
+      "output_layout": "[1, 84, N] -> rows 0..3: [cx, cy, w, h], rows 4..83: 80 COCO class scores",
+      "requires_nms_on_android": true
+    },
+    "512": {
+      "file": "yolo26n_coco_512_fp32.tflite",
+      "input_shape": [1, 3, 512, 512],
+      "input_layout": "NCHW",
+      "input_range": "float32 [0.0, 1.0] RGB",
+      "output_shape": [1, 84, 5376],
+      "output_layout": "[1, 84, N] -> rows 0..3: [cx, cy, w, h], rows 4..83: 80 COCO class scores",
+      "requires_nms_on_android": true
+    }
+  }
+}
