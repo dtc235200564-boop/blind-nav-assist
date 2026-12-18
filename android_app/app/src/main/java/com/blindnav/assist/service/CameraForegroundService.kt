@@ -252,7 +252,7 @@ class CameraForegroundService : LifecycleService() {
             context = this,
             onThermalChanged = { thermal ->
                 AppPipelineSession.updateThermalTelemetry(thermal)
-                coreEngine?.onThermalModeChanged(thermal.mappedCoreMode)
+                coreEngine?.onThermalModeChanged(effectiveWatchdogMode(thermal.mappedCoreMode))
             }
         ).also { it.start() }
 
@@ -345,8 +345,25 @@ class CameraForegroundService : LifecycleService() {
         Log.d(TAG, "[FGS_FINAL] Started full on-device pipeline (BlindNavCoreEngine + CameraX + IMU + Step + Thermal + SoundPool + Haptic + CSV)")
     }
 
+    private fun isRunningOnEmulator(): Boolean {
+        return listOf(Build.FINGERPRINT, Build.HARDWARE, Build.PRODUCT).any { value ->
+            listOf("generic", "emulator", "ranchu", "goldfish", "sdk_gphone").any {
+                value.contains(it, ignoreCase = true)
+            }
+        }
+    }
+
+    /**
+     * Trên điện thoại thật giữ đúng Mode nhiệt thực tế (NORMAL T_STALE = 450 ms).
+     * Riêng trên Android Emulator chạy CPU (không có GPU Delegate) nâng sàn Watchdog lên SEVERE
+     * (T_STALE = 750 ms) để Depth CPU không bị báo lỗi STALE giả làm ngắt cảnh báo vật cản gần.
+     */
+    private fun effectiveWatchdogMode(thermalMode: Mode): Mode {
+        return if (isRunningOnEmulator()) Mode.SEVERE else thermalMode
+    }
+
     private fun rebuildCoreEngine(configs: LoadedTeamConfigs, hCamM: Float, lStepM: Float) {
-        val mode = AppPipelineSession.latestThermalTelemetry.mappedCoreMode
+        val mode = effectiveWatchdogMode(AppPipelineSession.latestThermalTelemetry.mappedCoreMode)
         val env = AppPipelineSession.runtimeStatus.environment
         cameraHeight = hCamM.coerceAtLeast(0.5f).toDouble()
         coreEngine = BlindNavCoreEngine(

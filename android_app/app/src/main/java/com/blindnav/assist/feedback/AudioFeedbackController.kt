@@ -70,7 +70,8 @@ class AudioFeedbackController(context: Context) {
         .setMaxStreams(2)
         .setAudioAttributes(
             AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
+                // Dùng USAGE_MEDIA để âm cảnh báo ăn theo âm lượng loa/tai nghe chính (không bị tắt ở kênh Trợ năng).
+                .setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                 .build()
         )

@@ -15,6 +15,7 @@ import vn.blindnav.core.Mode
 import vn.blindnav.core.SpatialObject
 import vn.blindnav.core.WatchdogState
 import vn.blindnav.core.Zone
+import vn.blindnav.core.ZoneStatus
 import java.util.Locale
 
 /** Dữ liệu đầu vào vẽ lên [DebugOverlayView] trực tiếp trên `PreviewView`. */
@@ -69,6 +70,19 @@ class DebugOverlayView @JvmOverloads constructor(
         color = Color.WHITE
         textSize = 24f
         isFakeBoldText = true
+    }
+
+    private val zoneTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textSize = 23f
+        isFakeBoldText = true
+        textAlign = Paint.Align.CENTER
+    }
+
+    private val guideLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(85, 255, 255, 255)
+        style = Paint.Style.STROKE
+        strokeWidth = 2f
     }
 
     private val rectF = RectF()
@@ -137,23 +151,41 @@ class DebugOverlayView @JvmOverloads constructor(
             canvas.drawText(label, left + 7f, labelTop + 26f, textPaint)
         }
 
-        // 3. Vẽ 3 thanh hành lang Free-Space (Trái / Giữa / Phải) ở đáy preview
-        val barTop = h - 46f
+        // 3. Vẽ vạch chia mờ + 3 ô hành lang Free-Space (Trái / Giữa / Phải) cân đều ở đáy preview
+        val barHeight = 52f
+        val barTop = h - barHeight
         val zoneW = w / 3f
+        val guideTop = if (snap.activeAlert != null) 122f else 72f
+        canvas.drawLine(zoneW, guideTop, zoneW, barTop - 4f, guideLinePaint)
+        canvas.drawLine(zoneW * 2f, guideTop, zoneW * 2f, barTop - 4f, guideLinePaint)
+
         val zones = listOf(Zone.LEFT to "TRÁI", Zone.CENTER to "GIỮA", Zone.RIGHT to "PHẢI")
+        val fm = zoneTextPaint.fontMetrics
+        val baselineOffset = (barHeight - (fm.bottom - fm.top)) / 2f - fm.top
         zones.forEachIndexed { idx, (zone, labelVi) ->
             val zs = snap.freeSpace.zone(zone)
             val x0 = idx * zoneW
-            fillPaint.color = when {
-                zs.nearestDropoffM != null -> Color.argb(185, 220, 38, 38)
-                zs.free -> Color.argb(160, 22, 163, 74)
-                else -> Color.argb(175, 217, 119, 6)
+            val x1 = (idx + 1) * zoneW
+            fillPaint.color = when (zs.status) {
+                ZoneStatus.FREE -> Color.argb(175, 22, 163, 74)       // Xanh lá: lối trống
+                ZoneStatus.UNKNOWN -> Color.argb(175, 71, 85, 105)    // Xám: chưa đủ dữ liệu Depth
+                ZoneStatus.BLOCKED -> {
+                    val veryClose = zs.nearestDropoffM != null || (zs.nearestObstacleM ?: Double.POSITIVE_INFINITY) <= 1.2
+                    if (veryClose) Color.argb(205, 220, 38, 38)       // Đỏ: rất gần <= 1.2m hoặc hụt chân
+                    else Color.argb(185, 217, 119, 6)                 // Cam: có vật cản 1.2–2.5m
+                }
             }
-            canvas.drawRect(x0 + 2f, barTop, x0 + zoneW - 2f, h - 2f, fillPaint)
+            rectF.set(x0 + 4f, barTop + 2f, x1 - 4f, h - 4f)
+            canvas.drawRoundRect(rectF, 10f, 10f, fillPaint)
             val distStr = zs.nearestDropoffM?.let { String.format(Locale.US, "HỤT %.1fm", it) }
                 ?: zs.nearestObstacleM?.let { String.format(Locale.US, "%.1fm", it) }
-                ?: if (zs.free) "TRỐNG" else "?"
-            canvas.drawText("$labelVi: $distStr", x0 + 10f, h - 14f, hudTextPaint)
+                ?: when (zs.status) {
+                    ZoneStatus.FREE -> "TRỐNG"
+                    ZoneStatus.UNKNOWN -> "CHƯA RÕ"
+                    ZoneStatus.BLOCKED -> "CHẶN"
+                }
+            val centerX = (x0 + x1) / 2f
+            canvas.drawText("$labelVi: $distStr", centerX, barTop + baselineOffset, zoneTextPaint)
         }
 
         // 4. Vẽ banner cảnh báo khẩn cấp nếu có Alert
@@ -167,10 +199,17 @@ class DebugOverlayView @JvmOverloads constructor(
             }
             canvas.drawRect(8f, bannerTop, w - 8f, bannerTop + 44f, fillPaint)
             val dStr = alert.distanceM?.let { String.format(Locale.US, " %.2fm", it) } ?: ""
-            val detail = when (snap.alertClassId) {
-                1 -> "XE MÁY GẦN!"
-                2 -> "Ô TÔ GẦN!"
-                else -> "${alert.audioClip.name} (${alert.hazardType.name}$dStr)"
+            val detail = when {
+                alert.level == AlertLevel.FAIL_SAFE ->
+                    "DỪNG! (${alert.faultReason ?: alert.hazardType.name})"
+                snap.alertClassId == 0 -> "NGƯỜI GẦN$dStr!"
+                snap.alertClassId == 1 -> "XE MÁY GẦN$dStr!"
+                snap.alertClassId == 2 -> "Ô TÔ GẦN$dStr!"
+                snap.alertClassId == 10 -> "GHẾ GẦN$dStr!"
+                snap.alertClassId == 11 -> "BÀN GẦN$dStr!"
+                alert.hazardType == vn.blindnav.core.HazardType.H2_DROP_OFF -> "BẬC XUỐNG / Ổ GÀ$dStr!"
+                alert.hazardType == vn.blindnav.core.HazardType.H3_HEAD_LEVEL -> "VẬT NGANG ĐẦU$dStr!"
+                else -> "${alert.audioClip.name} • VẬT CẢN$dStr!"
             }
             val msg = "${alert.level.name} • $detail"
             canvas.drawText(msg, 18f, bannerTop + 31f, textPaint)
