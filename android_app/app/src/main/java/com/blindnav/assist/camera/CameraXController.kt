@@ -3,6 +3,9 @@ package com.blindnav.assist.camera
 import android.content.Context
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CaptureRequest
+import android.os.Build
+import android.view.MotionEvent
+import androidx.camera.core.FocusMeteringAction
 import android.util.Log
 import android.util.Range
 import android.util.Size
@@ -89,6 +92,29 @@ class CameraXController(
     private var hasPreviewAttached: Boolean = false
 
     private var cameraProvider: ProcessCameraProvider? = null
+    private var previewUseCase: Preview? = null
+    private var bindingGeneration = 0
+
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    private fun attachPreview(view: PreviewView, preview: Preview) {
+        view.scaleType = PreviewView.ScaleType.FILL_CENTER
+        preview.setSurfaceProvider(view.surfaceProvider)
+        hasPreviewAttached = true
+        view.setOnTouchListener { _, event ->
+            if (event.actionMasked == MotionEvent.ACTION_UP) {
+                val point = view.meteringPointFactory.createPoint(event.x, event.y)
+                val action = FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF).build()
+                boundCamera?.let { camera ->
+                    if (camera.cameraInfo.isFocusMeteringSupported(action)) {
+                        camera.cameraControl.startFocusAndMetering(action)
+                    }
+                }
+                view.performClick()
+            }
+            true
+        }
+    }
+
     private var boundCamera: Camera? = null
     private var activeLifecycleOwner: LifecycleOwner? = null
 
@@ -115,35 +141,69 @@ class CameraXController(
      */
     fun updatePreview(previewView: PreviewView?) {
         val owner = activeLifecycleOwner ?: return
-        bindUseCases(owner, previewView)
+        if (previewView == null) {
+            if (cameraProvider == null) {
+                bindUseCases(owner, null)
+                return
+            }
+            previewUseCase?.setSurfaceProvider(null)
+            hasPreviewAttached = false
+        } else if (previewUseCase != null) {
+            attachPreview(previewView, previewUseCase!!)
+        } else {
+            bindUseCases(owner, previewView)
+        }
     }
 
     @OptIn(ExperimentalCamera2Interop::class)
     private fun bindUseCases(lifecycleOwner: LifecycleOwner, previewView: PreviewView?) {
+        val generation = ++bindingGeneration
         val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
         cameraProviderFuture.addListener(
             {
                 try {
+                    if (generation != bindingGeneration || activeLifecycleOwner == null) return@addListener
                     val provider = cameraProviderFuture.get()
+                    val cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
+                    val info = cameraSelector.filter(provider.availableCameraInfos).first()
+                    val modes = Camera2CameraInfo.from(info).getCameraCharacteristic(
+                        CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES
+                    )
+                    val continuous = modes?.contains(CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO) == true
+                    val emulator = listOf(Build.FINGERPRINT, Build.HARDWARE, Build.PRODUCT).any { value ->
+                        listOf("generic", "emulator", "ranchu", "goldfish", "sdk_gphone").any {
+                            value.contains(it, ignoreCase = true)
+                        }
+                    }
                     cameraProvider = provider
 
                     val targetFps = Range(TARGET_FPS, TARGET_FPS)
-                    val resolutionSelector = ResolutionSelector.Builder()
+                    fun selector(target: Size) = ResolutionSelector.Builder()
                         .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
                         .setResolutionStrategy(
                             ResolutionStrategy(
-                                TARGET_PORTRAIT_SIZE,
+                                target,
                                 ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
                             )
                         )
+                        .apply {
+                            if (emulator) setResolutionFilter { sizes, _ ->
+                                sizes.filter { maxOf(it.width, it.height) <= 640 && minOf(it.width, it.height) <= 480 }
+                            }
+                        }
                         .build()
 
                     val analysisBuilder = ImageAnalysis.Builder()
                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                         .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888)
                         .setTargetRotation(Surface.ROTATION_0)
-                        .setResolutionSelector(resolutionSelector)
+                        .setResolutionSelector(selector(TARGET_PORTRAIT_SIZE))
                     Camera2Interop.Extender(analysisBuilder)
+                        .apply {
+                            if (continuous) setCaptureRequestOption(
+                                CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO
+                            )
+                        }
                         .setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, targetFps)
                     val imageAnalysis = analysisBuilder.build()
 
@@ -151,17 +211,22 @@ class CameraXController(
                         handleImageProxy(imageProxy)
                     }
 
-                    val cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
                     provider.unbindAll()
 
                     val camera = if (previewView != null) {
                         val previewBuilder = Preview.Builder()
                             .setTargetRotation(Surface.ROTATION_0)
-                            .setResolutionSelector(resolutionSelector)
+                            .setResolutionSelector(selector(if (emulator) TARGET_PORTRAIT_SIZE else Size(960, 1280)))
                         Camera2Interop.Extender(previewBuilder)
+                            .apply {
+                                if (continuous) setCaptureRequestOption(
+                                    CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO
+                                )
+                            }
                             .setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, targetFps)
                         val preview = previewBuilder.build().also {
-                            it.surfaceProvider = previewView.surfaceProvider
+                            previewUseCase = it
+                            attachPreview(previewView, it)
                         }
                         hasPreviewAttached = true
                         provider.bindToLifecycle(lifecycleOwner, cameraSelector, preview, imageAnalysis)
@@ -270,6 +335,8 @@ class CameraXController(
     }
 
     fun stop() {
+        bindingGeneration++
+        previewUseCase = null
         try {
             cameraProvider?.unbindAll()
         } catch (ex: Exception) {

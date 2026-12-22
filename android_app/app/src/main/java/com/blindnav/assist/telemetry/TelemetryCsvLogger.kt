@@ -10,6 +10,8 @@ import java.io.BufferedWriter
 import java.io.File
 import java.io.FileWriter
 import java.util.Locale
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 
 /** Một dòng dữ liệu 15 cột đúng đặc tả CSV phục vụ TV4 đo bền 45 phút & độ trễ vật lý. */
 data class TelemetryCsvRow(
@@ -101,63 +103,72 @@ object TelemetryCsvFormatter {
  */
 class TelemetryCsvLogger(context: Context) {
 
-    private val telemetryDir: File = File(context.getExternalFilesDir(null), TELEMETRY_DIR_NAME).apply {
-        if (!exists()) mkdirs()
-    }
-
+    private val telemetryDir = File(context.getExternalFilesDir(null), TELEMETRY_DIR_NAME)
+    private val io = Executors.newSingleThreadExecutor { Thread(it, "TelemetryIO") }
     private var writer: BufferedWriter? = null
     private var currentFile: File? = null
-    private var rowCount: Long = 0L
+    private val rowCount = AtomicLong()
 
     @Synchronized
     fun startSession(): File? {
-        close()
-        return try {
-            val file = File(telemetryDir, "telemetry_${System.currentTimeMillis()}.csv")
-            val bw = BufferedWriter(FileWriter(file, false))
-            bw.write(TelemetryCsvFormatter.HEADER)
-            bw.newLine()
-            bw.flush()
-            writer = bw
-            currentFile = file
-            rowCount = 0L
-            Log.d(TAG, "[CSV] Started telemetry log: ${file.absolutePath}")
-            file
-        } catch (ex: Exception) {
-            Log.e(TAG, "[CSV] Không thể mở file telemetry CSV", ex)
-            null
+        if (io.isShutdown) return null
+        val file = File(telemetryDir, "telemetry_${System.currentTimeMillis()}.csv")
+        currentFile = file
+        io.execute {
+            closeWriter()
+            rowCount.set(0)
+            try {
+                telemetryDir.mkdirs()
+                val output = BufferedWriter(FileWriter(file, false))
+                writer = output
+                output.write(TelemetryCsvFormatter.HEADER)
+                output.newLine()
+                output.flush()
+            } catch (ex: Exception) {
+                closeWriter()
+                Log.e(TAG, "Không mở được CSV", ex)
+            }
         }
+        return file
     }
 
     @Synchronized
     fun logRow(row: TelemetryCsvRow) {
-        val bw = writer ?: return
-        try {
-            bw.write(TelemetryCsvFormatter.formatRow(row))
-            bw.newLine()
-            rowCount++
-            if (rowCount % FLUSH_EVERY_N_ROWS == 0L || row.alertLevel != "NONE") {
-                bw.flush()
+        if (io.isShutdown) return
+        io.execute {
+            val output = writer ?: return@execute
+            try {
+                output.write(TelemetryCsvFormatter.formatRow(row))
+                output.newLine()
+                if (rowCount.incrementAndGet() % FLUSH_EVERY_N_ROWS == 0L || row.alertLevel != "NONE") {
+                    output.flush()
+                }
+            } catch (ex: Exception) {
+                Log.w(TAG, "Lỗi ghi CSV", ex)
             }
-        } catch (ex: Exception) {
-            Log.w(TAG, "[CSV] Lỗi ghi dòng telemetry: ${ex.message}")
         }
     }
 
     @Synchronized
     fun getCurrentFilePath(): String? = currentFile?.absolutePath
 
-    @Synchronized
-    fun getRowCount(): Long = rowCount
+    fun getRowCount(): Long = rowCount.get()
+
+    private fun closeWriter() {
+        try {
+            writer?.close()
+        } catch (ex: Exception) {
+            Log.w(TAG, "Lỗi đóng CSV", ex)
+        } finally {
+            writer = null
+        }
+    }
 
     @Synchronized
     fun close() {
-        try {
-            writer?.flush()
-            writer?.close()
-        } catch (_: Throwable) {
-        }
-        writer = null
+        if (io.isShutdown) return
+        io.execute { closeWriter() }
+        io.shutdown()
     }
 
     companion object {

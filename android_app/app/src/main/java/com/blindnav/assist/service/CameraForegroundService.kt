@@ -1,6 +1,8 @@
 package com.blindnav.assist.service
 
 import android.Manifest
+import com.blindnav.assist.ml.validDepth
+import java.util.concurrent.RejectedExecutionException
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -88,6 +90,32 @@ class CameraForegroundService : LifecycleService() {
     private var depthExecutor: ExecutorService? = null
     private var watchdogScheduler: ScheduledExecutorService? = null
 
+    private val isServiceDestroyed = AtomicBoolean()
+    private val decisions = Any()
+    private val nearVehicle = NearVehicle()
+    @Volatile private var noDepthFile = false
+    @Volatile private var cameraHeight = 1.25
+    private var imuWasStale: Boolean? = null
+
+    private fun submit(worker: ExecutorService?, busy: AtomicBoolean, task: () -> Unit) {
+        if (worker == null || isServiceDestroyed.get()) {
+            busy.set(false)
+            return
+        }
+        try {
+            worker.execute {
+                try {
+                    if (!isServiceDestroyed.get()) task()
+                } finally {
+                    busy.set(false)
+                }
+            }
+        } catch (ex: RejectedExecutionException) {
+            busy.set(false)
+            if (!isServiceDestroyed.get()) throw ex
+        }
+    }
+
     private val yoloBusy = AtomicBoolean(false)
     private val depthBusy = AtomicBoolean(false)
     private val frameIdCounter = AtomicLong(0L)
@@ -166,6 +194,7 @@ class CameraForegroundService : LifecycleService() {
         val logger = TelemetryCsvLogger(applicationContext)
         val csvFile = logger.startSession()
         audioFeedbackController = audio
+        AppPipelineSession.reloadAudio = { audio.preloadAllClips() }
         hapticFeedbackController = haptic
         csvLogger = logger
 
@@ -223,7 +252,7 @@ class CameraForegroundService : LifecycleService() {
             context = this,
             onThermalChanged = { thermal ->
                 AppPipelineSession.updateThermalTelemetry(thermal)
-                coreEngine?.onThermalModeChanged(thermal.mappedCoreMode)
+                coreEngine?.onThermalModeChanged(effectiveWatchdogMode(thermal.mappedCoreMode))
             }
         ).also { it.start() }
 
@@ -243,12 +272,18 @@ class CameraForegroundService : LifecycleService() {
             {
                 try {
                     val nowNs = AppPipelineSession.clock.elapsedRealtimeNanos()
-                    val engine = coreEngine ?: return@scheduleWithFixedDelay
-                    val alert = engine.onWatchdogTick(nowNs)
-                    val wdState = engine.watchdogState
-                    AppPipelineSession.updateRuntimeStatus { it.copy(watchdogState = wdState) }
-                    if (alert != null) {
-                        handleAlert(alert, interruptCurrent = true)
+                    val stale = AppPipelineSession.latestImuTelemetry.isStale(nowNs)
+                    if (imuWasStale != stale) {
+                        imuWasStale = stale
+                        if (stale) Log.w(TAG, "[IMU_STALE] Không có mẫu IMU mới trong 1 giây")
+                        else Log.i(TAG, "[IMU] Đã có mẫu mới")
+                    }
+                    synchronized(decisions) {
+                        if (isServiceDestroyed.get()) return@scheduleWithFixedDelay
+                        val engine = coreEngine ?: return@scheduleWithFixedDelay
+                        val alert = engine.onWatchdogTick(nowNs)
+                        AppPipelineSession.updateRuntimeStatus { it.copy(watchdogState = engine.watchdogState) }
+                        if (alert != null) handleAlert(alert, interruptCurrent = true)
                     }
                 } catch (ex: Throwable) {
                     Log.w(TAG, "[WATCHDOG] Tick error: ${ex.message}")
@@ -295,7 +330,10 @@ class CameraForegroundService : LifecycleService() {
             onPreviewChanged = { previewView -> controller.updatePreview(previewView) },
             onEnvironmentChanged = { env ->
                 coreEngine?.onEnvironmentChanged(env)
-                depthEstimator?.setEnvironment(env)
+                depthEstimator?.let { estimator ->
+                    estimator.setEnvironment(env)
+                    AppPipelineSession.updateRuntimeStatus { it.copy(depthModelNote = estimator.activeModelSummary()) }
+                }
                 Log.d(TAG, "[FGS_FINAL] Switched Environment -> $env")
             },
             onReloadModels = { loadOnDeviceModelsAsync() },
@@ -307,9 +345,27 @@ class CameraForegroundService : LifecycleService() {
         Log.d(TAG, "[FGS_FINAL] Started full on-device pipeline (BlindNavCoreEngine + CameraX + IMU + Step + Thermal + SoundPool + Haptic + CSV)")
     }
 
+    private fun isRunningOnEmulator(): Boolean {
+        return listOf(Build.FINGERPRINT, Build.HARDWARE, Build.PRODUCT).any { value ->
+            listOf("generic", "emulator", "ranchu", "goldfish", "sdk_gphone").any {
+                value.contains(it, ignoreCase = true)
+            }
+        }
+    }
+
+    /**
+     * Trên điện thoại thật giữ đúng Mode nhiệt thực tế (NORMAL T_STALE = 450 ms).
+     * Riêng trên Android Emulator chạy CPU (không có GPU Delegate) nâng sàn Watchdog lên SEVERE
+     * (T_STALE = 750 ms) để Depth CPU không bị báo lỗi STALE giả làm ngắt cảnh báo vật cản gần.
+     */
+    private fun effectiveWatchdogMode(thermalMode: Mode): Mode {
+        return if (isRunningOnEmulator()) Mode.SEVERE else thermalMode
+    }
+
     private fun rebuildCoreEngine(configs: LoadedTeamConfigs, hCamM: Float, lStepM: Float) {
-        val mode = AppPipelineSession.latestThermalTelemetry.mappedCoreMode
+        val mode = effectiveWatchdogMode(AppPipelineSession.latestThermalTelemetry.mappedCoreMode)
         val env = AppPipelineSession.runtimeStatus.environment
+        cameraHeight = hCamM.coerceAtLeast(0.5f).toDouble()
         coreEngine = BlindNavCoreEngine(
             calibration = configs.calibration,
             classRegistry = configs.classRegistry,
@@ -322,21 +378,39 @@ class CameraForegroundService : LifecycleService() {
     }
 
     private fun loadOnDeviceModelsAsync() {
+        if (isServiceDestroyed.get()) return
+        noDepthFile = false
         val registry = loadedConfigs?.classRegistry ?: TeamConfigLoader.defaultVn12Registry()
         yoloExecutor?.execute {
+            if (isServiceDestroyed.get()) return@execute
             yoloDetector?.close()
+            yoloDetector = null
             val det = Yolo26nLiteRtDetector.tryCreateFromDevice(applicationContext, registry, AppPipelineSession.clock)
+            if (isServiceDestroyed.get()) {
+                det?.close()
+                return@execute
+            }
             yoloDetector = det
             val note = det?.detectorName ?: "Chưa có file yolo26n_vn12/coco .tflite trong /files/models/"
             AppPipelineSession.updateRuntimeStatus { it.copy(yoloModelNote = note) }
             Log.d(TAG, "[MODELS] YOLO -> $note")
         }
         depthExecutor?.execute {
+            if (isServiceDestroyed.get()) return@execute
             depthEstimator?.close()
-            val dep = DepthLiteRtEstimator.tryCreateFromDevice(applicationContext, AppPipelineSession.clock)
-            dep?.setEnvironment(AppPipelineSession.runtimeStatus.environment)
+            depthEstimator = null
+            var missing = false
+            val dep = DepthLiteRtEstimator.tryCreateFromDevice(applicationContext, AppPipelineSession.clock) {
+                missing = true
+            }
+            if (isServiceDestroyed.get()) {
+                dep?.close()
+                return@execute
+            }
             depthEstimator = dep
-            val note = dep?.activeModelSummary() ?: "Chưa có file Depth .tflite trong /files/models/"
+            dep?.setEnvironment(AppPipelineSession.runtimeStatus.environment)
+            noDepthFile = missing
+            val note = dep?.activeModelSummary() ?: if (missing) "Thiếu Depth .tflite • Xe gần theo YOLO/hình học" else "Lỗi nạp Depth"
             AppPipelineSession.updateRuntimeStatus { it.copy(depthModelNote = note) }
             Log.d(TAG, "[MODELS] Depth -> $note")
         }
@@ -348,6 +422,7 @@ class CameraForegroundService : LifecycleService() {
         timestampNs: Long,
         telemetry: CameraTelemetry
     ) {
+        if (isServiceDestroyed.get()) return
         val frameId = frameIdCounter.getAndIncrement()
         AppPipelineSession.updateCameraTelemetry(telemetry)
         handleFrameHeartbeat(frameId, timestampNs, telemetry)
@@ -389,27 +464,27 @@ class CameraForegroundService : LifecycleService() {
                 val rawBoxes = mockSnap.detectionFrame.objects.map { obj ->
                     RawDetection(obj.classId, obj.confidence, obj.bbox.xMin, obj.bbox.yMin, obj.bbox.xMax, obj.bbox.yMax)
                 }
-                val outDet = engine.onDetections(frameId, timestampNs, rawBoxes)
-                handleEngineOutput(outDet)
-                val syntheticDepth = FloatArray(32 * 32) { 2.5f }
-                val outDep = engine.onDepthMap(frameId, timestampNs, syntheticDepth, 32, 32, 12L)
-                handleEngineOutput(outDep)
+                synchronized(decisions) {
+                    if (isServiceDestroyed.get()) return
+                    handleEngineOutput(engine.onDetections(frameId, timestampNs, rawBoxes))
+                    val syntheticDepth = FloatArray(32 * 32) { 2.5f }
+                    handleEngineOutput(engine.onDepthMap(frameId, timestampNs, syntheticDepth, 32, 32, 12L))
+                }
             }
             return
         }
 
         // 3. Chế độ On-Device THẬT: chạy song song YOLO (15–20 FPS) || Depth (5–8 FPS) theo ngân sách nhiệt
-        val mode = engine?.mode ?: Mode.NORMAL
+        val mode = AppPipelineSession.latestThermalTelemetry.mappedCoreMode
         val budget = FpsBudgetController.budgetFor(mode)
 
-        val yolo = yoloDetector
-        val depth = depthEstimator
+        val env = AppPipelineSession.runtimeStatus.environment
 
-        val canRunYolo = yolo != null &&
+        val canRunYolo = yoloDetector != null &&
             !yoloBusy.get() &&
             FpsBudgetController.shouldDispatch(timestampNs, lastYoloDispatchNs, budget.yoloMinIntervalNs)
 
-        val canRunDepth = depth != null &&
+        val canRunDepth = depthEstimator != null &&
             !depthBusy.get() &&
             FpsBudgetController.shouldDispatch(timestampNs, lastDepthDispatchNs, budget.depthMinIntervalNs)
 
@@ -421,37 +496,50 @@ class CameraForegroundService : LifecycleService() {
 
         if (canRunYolo && yoloBusy.compareAndSet(false, true)) {
             lastYoloDispatchNs = timestampNs
-            yoloExecutor?.execute {
+            submit(yoloExecutor, yoloBusy) {
                 try {
-                    val result = yolo!!.detectRawFromYuv(yuvSnapshot)
+                    val result = yoloDetector?.detectRawFromYuv(yuvSnapshot) ?: return@submit
                     val fps = yoloFpsTracker.onFrame(AppPipelineSession.clock.elapsedRealtimeNanos())
                     AppPipelineSession.updateRuntimeStatus {
                         it.copy(yoloFps = fps, lastYoloMs = result.inferMs)
                     }
-                    engine?.let { eng ->
-                        val out = eng.onDetections(frameId, timestampNs, result.rawDetections)
+                    synchronized(decisions) {
+                        if (isServiceDestroyed.get() || engine == null || engine !== coreEngine) return@submit
+                        val out = engine.onDetections(frameId, timestampNs, result.rawDetections)
                         handleEngineOutput(out)
+                        if (noDepthFile && out.alert == null) {
+                            val now = AppPipelineSession.clock.elapsedRealtimeNanos()
+                            val intr = loadedConfigs?.calibration?.intrinsics ?: return@submit
+                            val pitch = imu.filteredPitchDeg.takeUnless { imu.isStale(now) }
+                            nearVehicle.evaluate(result.rawDetections, frameId, now, intr, cameraHeight, pitch)
+                                ?.let { handleAlert(it.alert, true, it.classId) }
+                        }
                     }
                 } catch (ex: Throwable) {
                     Log.e(TAG, "[YOLO] Lỗi suy luận khung $frameId", ex)
-                } finally {
-                    yoloBusy.set(false)
                 }
             }
         }
 
         if (canRunDepth && depthBusy.compareAndSet(false, true)) {
             lastDepthDispatchNs = timestampNs
-            depthExecutor?.execute {
+            submit(depthExecutor, depthBusy) {
                 try {
-                    val result = depth!!.estimateDepthMap(yuvSnapshot)
+                    val result = depthEstimator?.estimateDepthMap(yuvSnapshot)
                     if (result != null) {
+                        val calib = loadedConfigs?.calibration ?: return@submit
+                        if (!validDepth(result.depthMap, result.width, result.height, calib, env, imu.filteredPitchDeg)) {
+                            Log.w(TAG, "[DEPTH_INVALID] frame=$frameId model=${result.modelName}")
+                            return@submit
+                        }
                         val fps = depthFpsTracker.onFrame(AppPipelineSession.clock.elapsedRealtimeNanos())
                         AppPipelineSession.updateRuntimeStatus {
                             it.copy(depthFps = fps, lastDepthMs = result.inferMs)
                         }
-                        engine?.let { eng ->
-                            val out = eng.onDepthMap(
+                        synchronized(decisions) {
+                            if (isServiceDestroyed.get() || engine == null || engine !== coreEngine ||
+                                env != AppPipelineSession.runtimeStatus.environment) return@submit
+                            val out = engine.onDepthMap(
                                 frameId = frameId,
                                 tsNs = timestampNs,
                                 depthMap = result.depthMap,
@@ -464,8 +552,6 @@ class CameraForegroundService : LifecycleService() {
                     }
                 } catch (ex: Throwable) {
                     Log.e(TAG, "[DEPTH] Lỗi suy luận khung $frameId", ex)
-                } finally {
-                    depthBusy.set(false)
                 }
             }
         }
@@ -479,27 +565,32 @@ class CameraForegroundService : LifecycleService() {
                 watchdogState = output.watchdogState
             )
         }
-        if (output.alert != null) {
-            handleAlert(output.alert!!, output.interruptCurrent)
+        val alert = output.alert ?: return
+        val classId = alert.sourceTrackId?.let { id ->
+            output.trackedObjects.firstOrNull { it.trackId == id }?.classId
         }
+        handleAlert(alert, output.interruptCurrent, classId)
     }
 
-    private fun handleAlert(alert: HazardAlert, interruptCurrent: Boolean) {
+    private fun handleAlert(alert: HazardAlert, interruptCurrent: Boolean, classId: Int? = null) {
+        if (isServiceDestroyed.get()) return
         hapticFeedbackController?.play(alert.hapticPattern, interruptCurrent = interruptCurrent)
-        audioFeedbackController?.playAlert(alert, interruptCurrent = interruptCurrent)
+        audioFeedbackController?.playAlert(alert, interruptCurrent = interruptCurrent, classId = classId)
 
         val btNow = audioFeedbackController?.isBluetoothAudioConnected() ?: false
         AppPipelineSession.updateRuntimeStatus {
             it.copy(
                 lastAlert = alert,
+                lastAlertClassId = classId,
+                lastAlertNs = AppPipelineSession.clock.elapsedRealtimeNanos(),
                 bluetoothWarningActive = btNow
             )
         }
         writeCsvRow(frameId = alert.frameId ?: -1L, timestampNs = alert.timestampNs, alert = alert)
         Log.d(
             TAG,
-            "[ALERT] level=${alert.level} | type=${alert.hazardType} | dir=${alert.direction} | " +
-                "clip=${alert.audioClip} | haptic=${alert.hapticPattern} | d=${alert.distanceM} | fault=${alert.faultReason}"
+            "[ALERT] level=${alert.level} | classId=$classId | type=${alert.hazardType} | dir=${alert.direction} | " +
+                "clip=${com.blindnav.assist.feedback.AlertClipSelector.selectClip(alert, classId)} | haptic=${alert.hapticPattern} | d=${alert.distanceM} | fault=${alert.faultReason}"
         )
     }
 
@@ -593,6 +684,7 @@ class CameraForegroundService : LifecycleService() {
     }
 
     private fun releaseAllResources() {
+        if (!isServiceDestroyed.compareAndSet(false, true)) return
         AppPipelineSession.clearServiceHandlers()
         watchdogScheduler?.shutdownNow()
         watchdogScheduler = null
@@ -609,23 +701,28 @@ class CameraForegroundService : LifecycleService() {
         cameraXController?.release()
         cameraXController = null
 
-        yoloExecutor?.shutdownNow()
-        yoloExecutor = null
-        depthExecutor?.shutdownNow()
-        depthExecutor = null
-
-        yoloDetector?.close()
-        yoloDetector = null
-        depthEstimator?.close()
-        depthEstimator = null
-
-        audioFeedbackController?.release()
-        audioFeedbackController = null
-        hapticFeedbackController?.cancel()
-        hapticFeedbackController = null
-
-        csvLogger?.close()
-        csvLogger = null
+        yoloExecutor?.apply {
+            execute {
+                yoloDetector?.close()
+                yoloDetector = null
+            }
+            shutdown()
+        }
+        depthExecutor?.apply {
+            execute {
+                depthEstimator?.close()
+                depthEstimator = null
+            }
+            shutdown()
+        }
+        synchronized(decisions) {
+            audioFeedbackController?.release()
+            audioFeedbackController = null
+            hapticFeedbackController?.cancel()
+            hapticFeedbackController = null
+            csvLogger?.close()
+            csvLogger = null
+        }
     }
 
     override fun onDestroy() {

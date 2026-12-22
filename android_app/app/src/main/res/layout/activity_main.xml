@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Giao diện APK Final (TV3 - Final Sprint):
      - FrameLayout chứa PreviewView + DebugOverlayView (BBox, d_horiz, FreeSpace, HUD)
-     - Màn hình phủ đen toàn màn hình cho chế độ "Màn hình tối bỏ túi"
+     - Màn hình phủ đen toàn màn hình cho chế độ "Bỏ túi"
      - Khối điều khiển On-Device, Voice Onboarding, Gate 1 Benchmark và Telemetry -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
@@ -17,7 +17,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="12dp">
+            android:padding="6dp">
 
             <!-- Banner an toàn -->
             <TextView
@@ -45,10 +45,20 @@
                 android:textStyle="bold"
                 android:visibility="gone" />
 
+            <TextView
+                android:id="@+id/imuWarning"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="#991B1B"
+                android:padding="6dp"
+                android:text="IMU chưa có mẫu hoặc đã quá 1 giây • Góc đeo chưa tin cậy"
+                android:textColor="#FFFFFF"
+                android:visibility="gone" />
+
             <!-- CameraX PreviewView + DebugOverlayView chồng trực tiếp -->
             <FrameLayout
                 android:layout_width="match_parent"
-                android:layout_height="290dp"
+                android:layout_height="400dp"
                 android:layout_marginTop="8dp"
                 android:background="#000000">
 
@@ -71,34 +81,43 @@
                 android:orientation="horizontal">
 
                 <Button
+                    android:minHeight="48dp"
+                    android:paddingHorizontal="4dp"
+                    android:textAllCaps="false"
                     android:id="@+id/btnToggleCamera"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="4dp"
                     android:layout_weight="1"
                     android:text="Bật Hệ thống (FGS)"
-                    android:textSize="11sp" />
+                    android:textSize="12sp" />
 
                 <Button
+                    android:minHeight="48dp"
+                    android:paddingHorizontal="4dp"
+                    android:textAllCaps="false"
                     android:id="@+id/btnToggleEnv"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginHorizontal="4dp"
                     android:layout_weight="1"
                     android:text="Đổi In/Out (OUTDOOR)"
-                    android:textSize="11sp" />
+                    android:textSize="12sp" />
 
                 <Button
+                    android:minHeight="48dp"
+                    android:paddingHorizontal="4dp"
+                    android:textAllCaps="false"
                     android:id="@+id/btnPocketMode"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="4dp"
                     android:layout_weight="1"
-                    android:text="Màn hình tối bỏ túi"
-                    android:textSize="11sp" />
+                    android:text="Bỏ túi"
+                    android:textSize="12sp" />
             </LinearLayout>
 
-            <!-- Hàng nút 2: Nạp lại Model + Tạo clip Việt + Test Rung/Âm + Debug Mock -->
+            <!-- Hàng nút 2: Nạp lại Model + Tạo clip Việt + Thử rung + Debug Mock -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -106,40 +125,52 @@
                 android:orientation="horizontal">
 
                 <Button
+                    android:minHeight="48dp"
+                    android:paddingHorizontal="4dp"
+                    android:textAllCaps="false"
                     android:id="@+id/btnReloadModels"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="3dp"
                     android:layout_weight="1"
                     android:text="Nạp .tflite"
-                    android:textSize="10sp" />
+                    android:textSize="12sp" />
 
                 <Button
+                    android:minHeight="48dp"
+                    android:paddingHorizontal="4dp"
+                    android:textAllCaps="false"
                     android:id="@+id/btnSynthClips"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginHorizontal="3dp"
                     android:layout_weight="1"
                     android:text="Tạo clip Việt"
-                    android:textSize="10sp" />
+                    android:textSize="12sp" />
 
                 <Button
+                    android:minHeight="48dp"
+                    android:paddingHorizontal="4dp"
+                    android:textAllCaps="false"
                     android:id="@+id/btnTestAlertFeedback"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginHorizontal="3dp"
                     android:layout_weight="1"
-                    android:text="Test Rung/Âm"
-                    android:textSize="10sp" />
+                    android:text="Thử rung"
+                    android:textSize="12sp" />
 
                 <Button
+                    android:minHeight="48dp"
+                    android:paddingHorizontal="4dp"
+                    android:textAllCaps="false"
                     android:id="@+id/btnToggleDebugMock"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="3dp"
                     android:layout_weight="1"
                     android:text="Bật Debug Mock"
-                    android:textSize="10sp" />
+                    android:textSize="12sp" />
             </LinearLayout>
 
             <!-- Hàng nút 3: Benchmark Gate 1 -->
@@ -150,283 +181,303 @@
                 android:orientation="horizontal">
 
                 <Button
+                    android:minHeight="48dp"
+                    android:paddingHorizontal="4dp"
+                    android:textAllCaps="false"
                     android:id="@+id/btnRunYoloBench"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="4dp"
                     android:layout_weight="1"
                     android:text="Đo FPS YOLO"
-                    android:textSize="11sp" />
+                    android:textSize="12sp" />
 
                 <Button
+                    android:minHeight="48dp"
+                    android:paddingHorizontal="4dp"
+                    android:textAllCaps="false"
                     android:id="@+id/btnRunNpuSpike"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="4dp"
                     android:layout_weight="1"
                     android:text="NPU Spike Depth"
-                    android:textSize="11sp" />
+                    android:textSize="12sp" />
             </LinearLayout>
 
-            <!-- Khối 1: BlindNavCoreEngine + 2 Model Song song + CSV -->
-            <LinearLayout
+            <Button
+                android:id="@+id/btnDetails"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:background="@color/bg_card"
-                android:orientation="vertical"
-                android:padding="12dp">
+                android:text="Hiện thông số chi tiết"
+                android:textAllCaps="false" />
 
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="@string/section_engine"
-                    android:textColor="@color/text_primary"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/tvEngineSummary"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:fontFamily="monospace"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="11.5sp" />
-            </LinearLayout>
-
-            <!-- Khối 2: Step, Thermal & Volume 1s -->
             <LinearLayout
+                android:id="@+id/details"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:background="@color/bg_card"
                 android:orientation="vertical"
-                android:padding="12dp">
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="@string/section_sensors_thermal"
-                    android:textColor="@color/text_primary"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/tvSensorsAndThermal"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:fontFamily="monospace"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="11.5sp" />
-            </LinearLayout>
-
-            <!-- Khối 3: Voice Onboarding -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:background="@color/bg_card"
-                android:orientation="vertical"
-                android:padding="12dp">
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="@string/section_onboarding"
-                    android:textColor="@color/text_primary"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
-
+                android:visibility="gone">
+                <!-- Khối 1: BlindNavCoreEngine + 2 Model Song song + CSV -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                    android:layout_marginTop="10dp"
+                    android:background="@color/bg_card"
+                    android:orientation="vertical"
+                    android:padding="12dp">
 
-                    <Button
-                        android:id="@+id/btnHeightMinus"
-                        android:layout_width="48dp"
+                    <TextView
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:contentDescription="Giảm chiều cao 1 xăng ti mét"
-                        android:text="-1" />
+                        android:text="@string/section_engine"
+                        android:textColor="@color/text_primary"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
 
-                    <EditText
-                        android:id="@+id/etHeightCm"
-                        android:layout_width="0dp"
+                    <TextView
+                        android:id="@+id/tvEngineSummary"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginHorizontal="6dp"
-                        android:layout_weight="1"
-                        android:hint="@string/hint_height_cm"
-                        android:inputType="numberDecimal"
-                        android:minHeight="48dp"
-                        android:text="169" />
-
-                    <Button
-                        android:id="@+id/btnHeightPlus"
-                        android:layout_width="48dp"
-                        android:layout_height="wrap_content"
-                        android:contentDescription="Tăng chiều cao 1 xăng ti mét"
-                        android:text="+1" />
-
-                    <Button
-                        android:id="@+id/btnSaveHeight"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="6dp"
-                        android:text="Lưu" />
+                        android:layout_marginTop="6dp"
+                        android:fontFamily="monospace"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="11.5sp" />
                 </LinearLayout>
 
+                <!-- Khối 2: Step, Thermal & Volume 1s -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:orientation="horizontal">
+                    android:layout_marginTop="8dp"
+                    android:background="@color/bg_card"
+                    android:orientation="vertical"
+                    android:padding="12dp">
 
-                    <Button
-                        android:id="@+id/btnSpeakHeight"
-                        android:layout_width="0dp"
+                    <TextView
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginEnd="6dp"
-                        android:layout_weight="1"
-                        android:text="Nói chiều cao" />
+                        android:text="@string/section_sensors_thermal"
+                        android:textColor="@color/text_primary"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
 
-                    <Button
-                        android:id="@+id/btnToggleOnboarding"
-                        android:layout_width="0dp"
+                    <TextView
+                        android:id="@+id/tvSensorsAndThermal"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="6dp"
-                        android:layout_weight="1.2"
-                        android:text="Căn góc giọng nói" />
+                        android:layout_marginTop="6dp"
+                        android:fontFamily="monospace"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="11.5sp" />
                 </LinearLayout>
 
-                <TextView
-                    android:id="@+id/tvOnboardingStatus"
+                <!-- Khối 3: Voice Onboarding -->
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:fontFamily="monospace"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="11.5sp" />
-            </LinearLayout>
+                    android:layout_marginTop="8dp"
+                    android:background="@color/bg_card"
+                    android:orientation="vertical"
+                    android:padding="12dp">
 
-            <!-- Khối 4: IMU -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:background="@color/bg_card"
-                android:orientation="vertical"
-                android:padding="12dp">
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/section_onboarding"
+                        android:textColor="@color/text_primary"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
 
-                <TextView
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/btnHeightMinus"
+                            android:layout_width="48dp"
+                            android:layout_height="wrap_content"
+                            android:contentDescription="Giảm chiều cao 1 xăng ti mét"
+                            android:text="-1" />
+
+                        <EditText
+                            android:id="@+id/etHeightCm"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginHorizontal="6dp"
+                            android:layout_weight="1"
+                            android:hint="@string/hint_height_cm"
+                            android:inputType="numberDecimal"
+                            android:minHeight="48dp"
+                            android:text="169" />
+
+                        <Button
+                            android:id="@+id/btnHeightPlus"
+                            android:layout_width="48dp"
+                            android:layout_height="wrap_content"
+                            android:contentDescription="Tăng chiều cao 1 xăng ti mét"
+                            android:text="+1" />
+
+                        <Button
+                            android:id="@+id/btnSaveHeight"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="6dp"
+                            android:text="Lưu" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/btnSpeakHeight"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="6dp"
+                            android:layout_weight="1"
+                            android:text="Nói chiều cao" />
+
+                        <Button
+                            android:id="@+id/btnToggleOnboarding"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="6dp"
+                            android:layout_weight="1.2"
+                            android:text="Căn góc giọng nói" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/tvOnboardingStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:fontFamily="monospace"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="11.5sp" />
+                </LinearLayout>
+
+                <!-- Khối 4: IMU -->
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="@string/section_imu"
-                    android:textColor="@color/text_primary"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
+                    android:layout_marginTop="8dp"
+                    android:background="@color/bg_card"
+                    android:orientation="vertical"
+                    android:padding="12dp">
 
-                <TextView
-                    android:id="@+id/tvImuStatus"
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/section_imu"
+                        android:textColor="@color/text_primary"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvImuStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:fontFamily="monospace"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="11.5sp" />
+                </LinearLayout>
+
+                <!-- Khối 5: Benchmark YOLO -->
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:fontFamily="monospace"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="11.5sp" />
-            </LinearLayout>
+                    android:layout_marginTop="8dp"
+                    android:background="@color/bg_card"
+                    android:orientation="vertical"
+                    android:padding="12dp">
 
-            <!-- Khối 5: Benchmark YOLO -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:background="@color/bg_card"
-                android:orientation="vertical"
-                android:padding="12dp">
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/section_yolo_bench"
+                        android:textColor="@color/text_primary"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
 
-                <TextView
+                    <TextView
+                        android:id="@+id/tvYoloBenchStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:fontFamily="monospace"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="11.5sp" />
+                </LinearLayout>
+
+                <!-- Khối 6: NPU Spike Depth -->
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="@string/section_yolo_bench"
-                    android:textColor="@color/text_primary"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
+                    android:layout_marginTop="8dp"
+                    android:background="@color/bg_card"
+                    android:orientation="vertical"
+                    android:padding="12dp">
 
-                <TextView
-                    android:id="@+id/tvYoloBenchStatus"
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/section_npu_spike"
+                        android:textColor="@color/text_primary"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvNpuSpikeStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:fontFamily="monospace"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="11.5sp" />
+                </LinearLayout>
+
+                <!-- Khối 7: FGS & CameraX -->
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:fontFamily="monospace"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="11.5sp" />
-            </LinearLayout>
+                    android:layout_marginTop="8dp"
+                    android:background="@color/bg_card"
+                    android:orientation="vertical"
+                    android:padding="12dp">
 
-            <!-- Khối 6: NPU Spike Depth -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:background="@color/bg_card"
-                android:orientation="vertical"
-                android:padding="12dp">
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/section_fgs"
+                        android:textColor="@color/text_primary"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
 
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="@string/section_npu_spike"
-                    android:textColor="@color/text_primary"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
+                    <TextView
+                        android:id="@+id/tvFgsStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:fontFamily="monospace"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="11.5sp" />
 
-                <TextView
-                    android:id="@+id/tvNpuSpikeStatus"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:fontFamily="monospace"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="11.5sp" />
-            </LinearLayout>
-
-            <!-- Khối 7: FGS & CameraX -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:background="@color/bg_card"
-                android:orientation="vertical"
-                android:padding="12dp">
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="@string/section_fgs"
-                    android:textColor="@color/text_primary"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/tvFgsStatus"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:fontFamily="monospace"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="11.5sp" />
-
-                <TextView
-                    android:id="@+id/tvCameraStatus"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:fontFamily="monospace"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="11.5sp" />
+                    <TextView
+                        android:id="@+id/tvCameraStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:fontFamily="monospace"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="11.5sp" />
+                </LinearLayout>
             </LinearLayout>
 
         </LinearLayout>

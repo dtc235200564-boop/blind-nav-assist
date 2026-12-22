@@ -15,6 +15,8 @@ import android.view.WindowManager
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.blindnav.assist.benchmark.LiteRtNpuSpikeRunner
 import com.blindnav.assist.benchmark.NpuSpikeRunReport
 import com.blindnav.assist.camera.CameraStatus
@@ -75,7 +77,7 @@ class MainActivity : AppCompatActivity() {
     private var pocketDarkMode: Boolean = false
 
     @Volatile
-    private var soundClipNote: String = "Đã nạp 6 clip ≤300ms (res/raw/)"
+    private var soundClipNote: String = "Đã nạp 7 clip ≤300ms (res/raw/)"
 
     @Volatile
     private var lastUiRenderNs: Long = 0L
@@ -119,15 +121,30 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { view, insets ->
+            val safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+            insets
+        }
+        val cameraFrame = binding.previewView.parent as View
+        val cameraDp = (resources.configuration.screenHeightDp - 325).coerceIn(260, 410)
+        cameraFrame.layoutParams = cameraFrame.layoutParams.apply {
+            height = (cameraDp * resources.displayMetrics.density).toInt()
+        }
+        binding.btnDetails.setOnClickListener {
+            val expand = binding.details.visibility != View.VISIBLE
+            binding.details.visibility = if (expand) View.VISIBLE else View.GONE
+            binding.btnDetails.text = if (expand) "Ẩn thông số chi tiết" else "Hiện thông số chi tiết"
+        }
 
         npuSpikeRunner = LiteRtNpuSpikeRunner(applicationContext, AppPipelineSession.clock)
         yoloBenchmarkRunner = YoloBenchmarkRunner(applicationContext, AppPipelineSession.clock)
         previewAudioController = AudioFeedbackController(applicationContext)
         previewHapticController = HapticFeedbackController(applicationContext)
         soundClipNote = if (previewAudioController.isUsingSynthesizedVietnameseVoices()) {
-            "6 clip giọng Việt tổng hợp (SoundPool)"
+            "7 clip giọng Việt tổng hợp (SoundPool)"
         } else {
-            "6 clip ≤300ms dự phòng (res/raw/ — bấm 'Tạo clip Việt' để tổng hợp giọng)"
+            "7 clip ≤300ms dự phòng (res/raw/ — bấm 'Tạo clip Việt' để tổng hợp giọng)"
         }
 
         voiceOnboarding = VoiceOnboardingController(
@@ -253,6 +270,7 @@ class MainActivity : AppCompatActivity() {
                     soundClipNote = msg
                     binding.btnSynthClips.isEnabled = true
                     if (ok) {
+                        AppPipelineSession.reloadAudio?.invoke()
                         previewAudioController.playClip(SoundClipKey.STOP, interruptCurrent = true)
                     }
                     renderState()
@@ -473,6 +491,8 @@ class MainActivity : AppCompatActivity() {
         binding.tvSensorsAndThermal.text = state.sensorsAndThermalText
         binding.tvOnboardingStatus.text = state.onboardingStatusText
         binding.btnToggleOnboarding.text = state.toggleOnboardingButtonText
+        val stale = AppPipelineSession.latestImuTelemetry.isStale(AppPipelineSession.clock.elapsedRealtimeNanos())
+        binding.imuWarning.visibility = if (stale && AppPipelineSession.fgsStatus.isRunning) View.VISIBLE else View.GONE
         binding.tvImuStatus.text = state.imuStatusText
         binding.tvYoloBenchStatus.text = state.yoloBenchStatusText
         binding.tvNpuSpikeStatus.text = state.npuSpikeStatusText
