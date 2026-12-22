@@ -107,7 +107,8 @@ class RuntimeSafetyTest {
         assertEquals(HapticPattern.HIGH, high.alert.hapticPattern)
         assertEquals(HapticPattern.CRITICAL, critical.alert.hapticPattern)
         assertEquals(SoundClipKey.MOTORBIKE, AlertClipSelector.selectClip(high.alert, high.classId))
-        assertEquals(SoundClipKey.CAR, AlertClipSelector.selectClip(critical.alert, critical.classId))
+        assertEquals(SoundClipKey.STOP, AlertClipSelector.selectClip(critical.alert, critical.classId))
+        assertEquals(SoundClipKey.CAR, AlertClipSelector.selectClip(high.alert, 2))
         val fault = critical.alert.copy(level = AlertLevel.FAIL_SAFE, faultReason = "STALE")
         assertEquals(SoundClipKey.STOP, AlertClipSelector.selectClip(fault, 2))
     }

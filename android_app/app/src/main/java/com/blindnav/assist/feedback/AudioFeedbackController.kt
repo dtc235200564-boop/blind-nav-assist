@@ -36,8 +36,9 @@ enum class SoundClipKey(val fileName: String, val rawResId: Int, val vietnameseW
 object AlertClipSelector {
     fun selectClip(alert: HazardAlert, classId: Int? = null): SoundClipKey? {
         if (alert.level == AlertLevel.FAIL_SAFE) return SoundClipKey.STOP
-        if (classId == 1) return SoundClipKey.MOTORBIKE
-        if (classId == 2) return SoundClipKey.CAR
+        if (alert.level == AlertLevel.CRITICAL) return SoundClipKey.STOP
+        if (alert.audioClip == AudioClip.STOP && classId == 1) return SoundClipKey.MOTORBIKE
+        if (alert.audioClip == AudioClip.STOP && classId == 2) return SoundClipKey.CAR
         return when (alert.audioClip) {
             AudioClip.STOP -> SoundClipKey.STOP
             AudioClip.LEFT -> SoundClipKey.LEFT
