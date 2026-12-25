@@ -273,7 +273,8 @@ class BlindNavCoreEngine(
 
     private fun evaluate(frameId: Long, assessObjects: Boolean): EngineOutput {
         val objects = currentTracks().map { toSpatialObject(it) }
-        val fs = latestFreeSpace?.takeIf { nowNs - it.timestampNs <= ms(mode.tStaleMs) }
+        val staleMs = maxOf(mode.tStaleMs, config.watchdog.minStaleMs)
+        val fs = latestFreeSpace?.takeIf { nowNs - it.timestampNs <= ms(staleMs) }
         val state = watchdog?.state ?: WatchdogState.NORMAL
         var scheduled: ScheduledAlert? = null
         // Khi đang FAIL_SAFE, dữ liệu không đáng tin: chỉ Watchdog được phát (qua onWatchdogTick)

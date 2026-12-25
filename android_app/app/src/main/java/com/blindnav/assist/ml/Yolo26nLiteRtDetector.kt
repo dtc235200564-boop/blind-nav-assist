@@ -12,6 +12,7 @@ import com.blindnav.assist.time.MonotonicClock
 import org.tensorflow.lite.Interpreter
 import org.tensorflow.lite.gpu.CompatibilityList
 import org.tensorflow.lite.gpu.GpuDelegate
+import org.tensorflow.lite.gpu.GpuDelegateFactory
 import vn.blindnav.core.ClassRegistry
 import vn.blindnav.core.RawDetection
 import java.io.Closeable
@@ -49,12 +50,18 @@ class Yolo26nLiteRtDetector private constructor(
     private val gpuDelegate: GpuDelegate?
 ) : ObjectDetector, Closeable {
 
-    override val detectorName: String =
-        "YOLO26n LiteRT ($modelName, ${inputSpec.layout} ${inputSpec.width}x${inputSpec.height}, ${activeDelegate.label})"
+    override val detectorName: String = buildString {
+        append("YOLO26n LiteRT ($modelName, ${inputSpec.layout} ${inputSpec.width}x${inputSpec.height}, ${activeDelegate.label}")
+        if (fellBackToCpu && !fallbackReason.isNullOrBlank()) {
+            append(" | GPU lỗi: ${fallbackReason.take(90)}")
+        }
+        append(")")
+    }
 
     override val isMock: Boolean = false
 
     private val inputBuffer: ByteBuffer = YoloInputPreprocessor.allocateInputBuffer(inputSpec)
+    private val inputScratchFloat: FloatArray = FloatArray(inputSpec.width * inputSpec.height * 3)
     private val outputFloatCount: Int = outputShape.fold(1) { acc, dim -> acc * dim }
     private val outputBuffer: ByteBuffer =
         ByteBuffer.allocateDirect(outputFloatCount * 4).order(ByteOrder.nativeOrder())
@@ -68,7 +75,13 @@ class Yolo26nLiteRtDetector private constructor(
     /** Chạy suy luận trực tiếp từ khung CameraX YUV_420_888 và trả `List<RawDetection>` cho `BlindNavCoreEngine`. */
     @Synchronized
     fun detectRawFromYuv(snapshot: YuvFrameSnapshot): YoloInferenceOutput {
-        YuvFrameConverter.fillModelInputBuffer(snapshot, inputSpec, inputBuffer)
+        YuvFrameConverter.fillModelInputBuffer(
+            snapshot = snapshot,
+            spec = inputSpec,
+            destination = inputBuffer,
+            imageNet = false,
+            scratchFloat = inputScratchFloat
+        )
         inputBuffer.rewind()
         outputBuffer.rewind()
 
@@ -197,52 +210,53 @@ class Yolo26nLiteRtDetector private constructor(
         ): Yolo26nLiteRtDetector {
             var gpuFailReason: String? = null
             if (preferGpu) {
-                val gpuSupported = try {
-                    CompatibilityList().use { it.isDelegateSupportedOnThisDevice }
-                } catch (_: Throwable) {
-                    false
-                }
-
-                if (gpuSupported) {
-                    var delegate: GpuDelegate? = null
-                    var interp: Interpreter? = null
-                    try {
-                        val compat = CompatibilityList()
-                        val opts = compat.bestOptionsForThisDevice
-                        compat.close()
-                        delegate = GpuDelegate(opts)
-                        val iOpts = Interpreter.Options().addDelegate(delegate)
-                        interp = Interpreter(modelBuffer, iOpts)
-                        interp.allocateTensors()
-                        interp.checkTensorTypes()
-
-                        val inSpec = YoloInputPreprocessor.parseInputSpec(interp.getInputTensor(0).shape())
-                        val outShape = interp.getOutputTensor(0).shape()
-                        return Yolo26nLiteRtDetector(
-                            modelName = modelName,
-                            inputSpec = inSpec,
-                            outputShape = outShape,
-                            activeDelegate = BenchmarkDelegate.GPU,
-                            fellBackToCpu = false,
-                            fallbackReason = null,
-                            clock = clock,
-                            vn12Registry = vn12Registry,
-                            interpreter = interp,
-                            gpuDelegate = delegate
-                        )
-                    } catch (ex: Throwable) {
-                        gpuFailReason = "${ex.javaClass.simpleName}: ${ex.message}"
-                        try {
-                            interp?.close()
-                        } catch (_: Throwable) {
+                var delegate: GpuDelegate? = null
+                var interp: Interpreter? = null
+                try {
+                    val opts = try {
+                        CompatibilityList().use { compat ->
+                            if (compat.isDelegateSupportedOnThisDevice) {
+                                compat.bestOptionsForThisDevice
+                            } else {
+                                GpuDelegateFactory.Options()
+                            }
                         }
-                        try {
-                            delegate?.close()
-                        } catch (_: Throwable) {
-                        }
+                    } catch (_: Throwable) {
+                        GpuDelegateFactory.Options()
+                    }.apply {
+                        setPrecisionLossAllowed(true)
                     }
-                } else {
-                    gpuFailReason = "Thiết bị không hỗ trợ LiteRT GPU Delegate"
+                    delegate = GpuDelegate(opts)
+                    val iOpts = Interpreter.Options().addDelegate(delegate)
+                    interp = Interpreter(modelBuffer, iOpts)
+                    interp.allocateTensors()
+                    interp.checkTensorTypes()
+
+                    val inSpec = YoloInputPreprocessor.parseInputSpec(interp.getInputTensor(0).shape())
+                    val outShape = interp.getOutputTensor(0).shape()
+                    return Yolo26nLiteRtDetector(
+                        modelName = modelName,
+                        inputSpec = inSpec,
+                        outputShape = outShape,
+                        activeDelegate = BenchmarkDelegate.GPU,
+                        fellBackToCpu = false,
+                        fallbackReason = null,
+                        clock = clock,
+                        vn12Registry = vn12Registry,
+                        interpreter = interp,
+                        gpuDelegate = delegate
+                    )
+                } catch (ex: Throwable) {
+                    gpuFailReason = "${ex.javaClass.simpleName}: ${ex.message}"
+                    Log.w(TAG, "GPU delegate lỗi cho YOLO [$modelName] -> fallback CPU: $gpuFailReason")
+                    try {
+                        interp?.close()
+                    } catch (_: Throwable) {
+                    }
+                    try {
+                        delegate?.close()
+                    } catch (_: Throwable) {
+                    }
                 }
             }
 

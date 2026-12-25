@@ -11,6 +11,7 @@ import com.blindnav.assist.time.MonotonicClock
 import org.tensorflow.lite.Interpreter
 import org.tensorflow.lite.gpu.CompatibilityList
 import org.tensorflow.lite.gpu.GpuDelegate
+import org.tensorflow.lite.gpu.GpuDelegateFactory
 import vn.blindnav.core.Environment
 import java.io.Closeable
 import java.io.FileInputStream
@@ -52,6 +53,7 @@ class DepthLiteRtEstimator private constructor(
         val outWidth: Int,
         val outHeight: Int,
         val delegate: BenchmarkDelegate,
+        val fallbackReason: String?,
         val interpreter: Interpreter,
         val gpuDelegate: GpuDelegate?
     ) : Closeable {
@@ -62,6 +64,7 @@ class DepthLiteRtEstimator private constructor(
         }
 
         val inputBuffer: ByteBuffer = YoloInputPreprocessor.allocateInputBuffer(inputSpec)
+        val inputScratchFloat: FloatArray = FloatArray(inputSpec.width * inputSpec.height * 3)
         val outputFloatCount: Int = outWidth * outHeight
         val outputBuffer: ByteBuffer =
             ByteBuffer.allocateDirect(outputFloatCount * 4).order(ByteOrder.nativeOrder())
@@ -85,9 +88,17 @@ class DepthLiteRtEstimator private constructor(
     val isDualCheckpoint: Boolean
         get() = indoorSlot != null && outdoorSlot != null && indoorSlot !== outdoorSlot
 
+    val isUsingCpuFallback: Boolean
+        get() = activeSlot()?.delegate != BenchmarkDelegate.GPU
+
     fun activeModelSummary(): String {
         val slot = activeSlot() ?: return "Thiếu checkpoint Depth $activeEnvironment"
-        return "${slot.modelName} (${slot.inputSpec.layout} ${slot.inputSpec.width}x${slot.inputSpec.height} -> ${slot.outWidth}x${slot.outHeight}, ${slot.delegate.label}, ${slot.normalization})"
+        val reasonSuffix = if (slot.delegate != BenchmarkDelegate.GPU && !slot.fallbackReason.isNullOrBlank()) {
+            " | GPU lỗi: ${slot.fallbackReason.take(90)}"
+        } else {
+            ""
+        }
+        return "${slot.modelName} (${slot.inputSpec.layout} ${slot.inputSpec.width}x${slot.inputSpec.height} -> ${slot.outWidth}x${slot.outHeight}, ${slot.delegate.label}, ${slot.normalization}$reasonSuffix)"
     }
 
     fun setEnvironment(env: Environment) {
@@ -101,7 +112,13 @@ class DepthLiteRtEstimator private constructor(
     fun estimateDepthMap(snapshot: YuvFrameSnapshot): DepthMapOutput? {
         val slot = activeSlot() ?: return null
 
-        YuvFrameConverter.fillModelInputBuffer(snapshot, slot.inputSpec, slot.inputBuffer, slot.imageNet)
+        YuvFrameConverter.fillModelInputBuffer(
+            snapshot = snapshot,
+            spec = slot.inputSpec,
+            destination = slot.inputBuffer,
+            imageNet = slot.imageNet,
+            scratchFloat = slot.inputScratchFloat
+        )
         slot.inputBuffer.rewind()
         slot.outputBuffer.rewind()
 
@@ -183,37 +200,42 @@ class DepthLiteRtEstimator private constructor(
         }
 
         private fun buildSlot(name: String, buffer: MappedByteBuffer, preferGpu: Boolean): ModelSlot {
+            var gpuFailReason: String? = null
             if (preferGpu) {
-                val gpuOk = try {
-                    CompatibilityList().use { it.isDelegateSupportedOnThisDevice }
-                } catch (_: Throwable) {
-                    false
-                }
-                if (gpuOk) {
-                    var gpuDelegate: GpuDelegate? = null
-                    var interp: Interpreter? = null
+                var gpuDelegate: GpuDelegate? = null
+                var interp: Interpreter? = null
+                try {
+                    val opts = try {
+                        CompatibilityList().use { compat ->
+                            if (compat.isDelegateSupportedOnThisDevice) {
+                                compat.bestOptionsForThisDevice
+                            } else {
+                                GpuDelegateFactory.Options()
+                            }
+                        }
+                    } catch (_: Throwable) {
+                        GpuDelegateFactory.Options()
+                    }.apply {
+                        setPrecisionLossAllowed(true)
+                    }
+                    gpuDelegate = GpuDelegate(opts)
+                    interp = Interpreter(buffer, Interpreter.Options().addDelegate(gpuDelegate))
+                    interp.allocateTensors()
+                    interp.checkTensorTypes()
+                    val inSpec = YoloInputPreprocessor.parseInputSpec(interp.getInputTensor(0).shape())
+                    val (outH, outW) = parseDepthOutputHw(interp.getOutputTensor(0).shape())
+                    Log.d(TAG, "Loaded Depth [$name] on GPU: in=$inSpec -> out=${outW}x${outH}")
+                    return ModelSlot(name, inSpec, outW, outH, BenchmarkDelegate.GPU, null, interp, gpuDelegate)
+                } catch (ex: Throwable) {
+                    gpuFailReason = "${ex.javaClass.simpleName}: ${ex.message}"
+                    Log.w(TAG, "GPU delegate lỗi cho Depth [$name] -> fallback CPU: $gpuFailReason")
                     try {
-                        val compat = CompatibilityList()
-                        val opts = compat.bestOptionsForThisDevice
-                        compat.close()
-                        gpuDelegate = GpuDelegate(opts)
-                        interp = Interpreter(buffer, Interpreter.Options().addDelegate(gpuDelegate))
-                        interp.allocateTensors()
-                        interp.checkTensorTypes()
-                        val inSpec = YoloInputPreprocessor.parseInputSpec(interp.getInputTensor(0).shape())
-                        val (outH, outW) = parseDepthOutputHw(interp.getOutputTensor(0).shape())
-                        Log.d(TAG, "Loaded Depth [$name] on GPU: in=$inSpec -> out=${outW}x${outH}")
-                        return ModelSlot(name, inSpec, outW, outH, BenchmarkDelegate.GPU, interp, gpuDelegate)
-                    } catch (ex: Throwable) {
-                        Log.w(TAG, "GPU delegate lỗi cho Depth [$name] -> fallback CPU: ${ex.message}")
-                        try {
-                            interp?.close()
-                        } catch (_: Throwable) {
-                        }
-                        try {
-                            gpuDelegate?.close()
-                        } catch (_: Throwable) {
-                        }
+                        interp?.close()
+                    } catch (_: Throwable) {
+                    }
+                    try {
+                        gpuDelegate?.close()
+                    } catch (_: Throwable) {
                     }
                 }
             }
@@ -225,8 +247,8 @@ class DepthLiteRtEstimator private constructor(
                 cpuInterp.checkTensorTypes()
                 val inSpec = YoloInputPreprocessor.parseInputSpec(cpuInterp.getInputTensor(0).shape())
                 val (outH, outW) = parseDepthOutputHw(cpuInterp.getOutputTensor(0).shape())
-                Log.d(TAG, "Loaded Depth [$name] on CPU XNNPACK: in=$inSpec -> out=${outW}x${outH}")
-                return ModelSlot(name, inSpec, outW, outH, BenchmarkDelegate.CPU_FALLBACK, cpuInterp, null)
+                Log.d(TAG, "Loaded Depth [$name] on CPU XNNPACK: in=$inSpec -> out=${outW}x${outH} (reason=$gpuFailReason)")
+                return ModelSlot(name, inSpec, outW, outH, BenchmarkDelegate.CPU_FALLBACK, gpuFailReason, cpuInterp, null)
             } catch (error: Throwable) {
                 cpuInterp.close()
                 throw error

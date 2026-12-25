@@ -8,70 +8,82 @@
     android:layout_height="match_parent"
     android:background="@color/bg_screen">
 
-    <ScrollView
+    <!-- Bố cục 2 tầng: Camera thực địa ghim cố định phía trên + vùng nút & thông số chi tiết cuộn độc lập bên dưới -->
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:fillViewport="true">
+        android:orientation="vertical"
+        android:padding="6dp">
 
-        <LinearLayout
+        <!-- Banner an toàn -->
+        <TextView
+            android:id="@+id/tvSafetyBanner"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:padding="6dp">
+            android:background="@color/bg_warning_banner"
+            android:padding="9dp"
+            android:text="@string/final_safety_banner"
+            android:textColor="@color/text_on_warning"
+            android:textSize="12sp"
+            android:textStyle="bold" />
 
-            <!-- Banner an toàn -->
-            <TextView
-                android:id="@+id/tvSafetyBanner"
+        <!-- Cảnh báo Bluetooth A2DP (chỉ hiện khi phát hiện đang nối tai nghe Bluetooth) -->
+        <TextView
+            android:id="@+id/tvBluetoothWarning"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="#D97706"
+            android:padding="8dp"
+            android:text="@string/bluetooth_warning_banner"
+            android:textColor="#FFFFFF"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/imuWarning"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#991B1B"
+            android:padding="6dp"
+            android:text="IMU chưa có mẫu hoặc đã quá 1 giây • Góc đeo chưa tin cậy"
+            android:textColor="#FFFFFF"
+            android:visibility="gone" />
+
+        <!-- CameraX PreviewView + DebugOverlayView luôn ghim cố định phía trên để vừa quay thực địa vừa cuộn xem thông số -->
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="380dp"
+            android:layout_marginTop="6dp"
+            android:background="#000000">
+
+            <androidx.camera.view.PreviewView
+                android:id="@+id/previewView"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
+
+            <com.blindnav.assist.ui.DebugOverlayView
+                android:id="@+id/debugOverlayView"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
+        </FrameLayout>
+
+        <!-- Vùng nút điều khiển + Thông số chi tiết cuộn độc lập bên dưới Camera -->
+        <ScrollView
+            android:id="@+id/bottomScrollView"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="6dp"
+            android:layout_weight="1"
+            android:fadeScrollbars="false"
+            android:fillViewport="true">
+
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="@color/bg_warning_banner"
-                android:padding="9dp"
-                android:text="@string/final_safety_banner"
-                android:textColor="@color/text_on_warning"
-                android:textSize="12sp"
-                android:textStyle="bold" />
-
-            <!-- Cảnh báo Bluetooth A2DP (chỉ hiện khi phát hiện đang nối tai nghe Bluetooth) -->
-            <TextView
-                android:id="@+id/tvBluetoothWarning"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:background="#D97706"
-                android:padding="8dp"
-                android:text="@string/bluetooth_warning_banner"
-                android:textColor="#FFFFFF"
-                android:textSize="12sp"
-                android:textStyle="bold"
-                android:visibility="gone" />
-
-            <TextView
-                android:id="@+id/imuWarning"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:background="#991B1B"
-                android:padding="6dp"
-                android:text="IMU chưa có mẫu hoặc đã quá 1 giây • Góc đeo chưa tin cậy"
-                android:textColor="#FFFFFF"
-                android:visibility="gone" />
-
-            <!-- CameraX PreviewView + DebugOverlayView chồng trực tiếp -->
-            <FrameLayout
-                android:layout_width="match_parent"
-                android:layout_height="400dp"
-                android:layout_marginTop="8dp"
-                android:background="#000000">
-
-                <androidx.camera.view.PreviewView
-                    android:id="@+id/previewView"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent" />
-
-                <com.blindnav.assist.ui.DebugOverlayView
-                    android:id="@+id/debugOverlayView"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent" />
-            </FrameLayout>
+                android:orientation="vertical"
+                android:paddingBottom="8dp">
 
             <!-- Hàng nút 1: Hệ thống On-Device + Đổi In/Out + Chế độ bỏ túi -->
             <LinearLayout
@@ -480,8 +492,9 @@
                 </LinearLayout>
             </LinearLayout>
 
-        </LinearLayout>
-    </ScrollView>
+            </LinearLayout>
+        </ScrollView>
+    </LinearLayout>
 
     <!-- Lớp phủ đen toàn màn hình cho chế độ Bỏ túi (chạm giữ để thoát) -->
     <FrameLayout

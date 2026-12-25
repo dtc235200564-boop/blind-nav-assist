@@ -30,6 +30,7 @@ data class RiskConfig(
     val headCriticalM: Double = 1.5,
     val headHighM: Double = 3.0,
     val depthConfirmFrames: Int = 2,
+    val guideStaticCenterObstacle: Boolean = false, // true = chỉ hướng Trái/Phải khi hành lang GIỮA có vật 1.2–2.5m và có bên trống
 )
 
 /** Một mối nguy ứng viên. AlertScheduler chọn đúng MỘT cái để phát. */
@@ -188,6 +189,36 @@ class RiskScorer(
             "unlabeled", fs.unlabeled.firstOrNull { it.zone == Zone.CENTER }?.distanceM,
             config.unlabeledCriticalM, config.unlabeledHighM, HazardType.H1_STATIC_OBSTACLE, 1.0,
         )
+        if (config.guideStaticCenterObstacle) {
+            val centerObs = center.nearestObstacleM
+            val escapeClip = when {
+                fs.zone(Zone.LEFT).free && !fs.zone(Zone.RIGHT).free -> AudioClip.LEFT
+                fs.zone(Zone.RIGHT).free && !fs.zone(Zone.LEFT).free -> AudioClip.RIGHT
+                fs.zone(Zone.LEFT).free && fs.zone(Zone.RIGHT).free -> AudioClip.RIGHT
+                else -> null
+            }
+            if (centerObs != null && centerObs > config.unlabeledCriticalM && centerObs <= 2.5 && escapeClip != null) {
+                val key = "center_guide"
+                seen += key
+                val streak = if (newFrame) (depthStreaks[key] ?: 0) + 1 else (depthStreaks[key] ?: 1)
+                depthStreaks[key] = streak
+                if (streak >= config.depthConfirmFrames) {
+                    out += HazardCandidate(
+                        key = key,
+                        level = AlertLevel.HIGH,
+                        type = HazardType.H1_STATIC_OBSTACLE,
+                        score = 0.9 * distanceFactor(centerObs),
+                        direction = Direction.CENTER,
+                        audio = escapeClip,
+                        distanceM = centerObs,
+                        ttcS = null,
+                        trackId = null,
+                        frameId = fs.frameId,
+                        urgency = 0,
+                    )
+                }
+            }
+        }
         if (newFrame) depthStreaks.keys.retainAll(seen)
         return out
     }

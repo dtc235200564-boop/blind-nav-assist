@@ -1,3 +1,5 @@
+
+
 package com.blindnav.assist.ui
 
 import android.Manifest
@@ -127,14 +129,27 @@ class MainActivity : AppCompatActivity() {
             insets
         }
         val cameraFrame = binding.previewView.parent as View
-        val cameraDp = (resources.configuration.screenHeightDp - 325).coerceIn(260, 410)
+        val density = resources.displayMetrics.density
+        val normalCameraDp = (resources.configuration.screenHeightDp - 325).coerceIn(260, 400)
+        val compactCameraDp = (resources.configuration.screenHeightDp * 0.36f).toInt().coerceIn(230, 310)
         cameraFrame.layoutParams = cameraFrame.layoutParams.apply {
-            height = (cameraDp * resources.displayMetrics.density).toInt()
+            height = (normalCameraDp * density).toInt()
         }
         binding.btnDetails.setOnClickListener {
             val expand = binding.details.visibility != View.VISIBLE
             binding.details.visibility = if (expand) View.VISIBLE else View.GONE
             binding.btnDetails.text = if (expand) "Ẩn thông số chi tiết" else "Hiện thông số chi tiết"
+            val targetDp = if (expand) compactCameraDp else normalCameraDp
+            cameraFrame.layoutParams = cameraFrame.layoutParams.apply {
+                height = (targetDp * density).toInt()
+            }
+            binding.bottomScrollView.post {
+                if (expand) {
+                    binding.bottomScrollView.smoothScrollTo(0, binding.details.top)
+                } else {
+                    binding.bottomScrollView.smoothScrollTo(0, 0)
+                }
+            }
         }
 
         npuSpikeRunner = LiteRtNpuSpikeRunner(applicationContext, AppPipelineSession.clock)
