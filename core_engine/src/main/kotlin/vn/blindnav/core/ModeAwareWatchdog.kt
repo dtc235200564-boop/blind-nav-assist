@@ -24,6 +24,7 @@ data class WatchdogConfig(
     val tDebounceMs: Long = 1_000, // T_DEBOUNCE: ảnh xấu kéo dài bao lâu mới FAIL_SAFE; và khoảng cách tối thiểu giữa 2 lần phát
     val tRecoverMs: Long = 2_000, // T_RECOVER: phải ổn định bao lâu mới về NORMAL
     val tAlertMaxMs: Long = 1_500, // T_ALERT_MAX: đang FAIL_SAFE thì nhắc lại ít nhất mỗi 1.5 s (không để người dùng tưởng đã an toàn)
+    val minStaleMs: Long = 0, // Sàn T_STALE tùy chọn (0 = dùng đúng Mode.tStaleMs theo spec)
 )
 
 /** Kết quả mỗi lần [ModeAwareWatchdog.tick]. */
@@ -146,7 +147,7 @@ class ModeAwareWatchdog(
     }
 
     private fun currentFaults(nowNs: Long): Set<Fault> {
-        val stale = ms(mode.tStaleMs)
+        val stale = ms(maxOf(mode.tStaleMs, config.minStaleMs))
         return buildSet {
             if (nowNs - lastFrameNs > ms(config.tStallMs)) add(Fault.STALL)
             if (nowNs - lastDetectionNs > stale) add(Fault.STALE_DETECTION)

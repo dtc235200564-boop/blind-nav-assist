@@ -1,0 +1,198 @@
+% ==============================================================================
+% CÁC ĐOẠN LATEX BỔ SUNG & CẬP NHẬT SỐ LIỆU THỰC NGHIỆM THẬT (OVERLEAF)
+% Dự án: blind-nav-assist — Nhóm 07 (OnePlus Ace 3V, Snapdragon 7+ Gen 3)
+% Cách dùng:
+%   1. Tải toàn bộ thư mục `docs/overleaf_update/figures/` lên thư mục `figures/` trên Overleaf.
+%   2. Đảm bảo phần preamble đã có `\usepackage{booktabs}`, `\usepackage{graphicx}`, `\usepackage{amsmath}`.
+%   3. Copy từng khối dưới đây dán vào đúng vị trí Chương 2, Chương 4 và Chương 5 trong đồ án.
+% ==============================================================================
+
+% ==============================================================================
+% PHẦN 1: BỔ SUNG CHƯƠNG 2 — MỤC 2.1.5 (d) SO SÁNH 4 PHƯƠNG PHÁP ƯỚC LƯỢNG KHOẢNG CÁCH
+% ==============================================================================
+\paragraph{d) So sánh các phương pháp ước lượng khoảng cách}
+Trước khi chốt kiến trúc triển khai trên thiết bị di động, nhóm khảo sát và đối chiếu bốn phương pháp ước lượng khoảng cách tiêu biểu gồm: tam giác hóa thị giác lập thể (\emph{Stereo Vision}), mô hình camera lỗ kim (\emph{Pinhole Camera Model}), ước lượng độ sâu đơn ảnh nhẹ kết hợp kiểm chéo hình học (\emph{Hybrid} --- phương án triển khai của hệ thống), và mô hình nền tảng đa góc nhìn \emph{Depth Anything 3 (DA3)} của ByteDance.
+
+\begin{itemize}
+    \item \textbf{Tam giác hóa thị giác lập thể (Stereo Vision):} Sử dụng hai camera đặt cách nhau khoảng cố định $B$ (\emph{baseline}) để xác định khoảng cách từ độ lệch thị sai $d$ theo công thức $Z = \frac{f \cdot B}{d}$. Phương pháp này đo khoảng cách tuyệt đối tốt ở tầm gần và không cần giả thiết mặt đất phẳng. Tuy nhiên, trên điện thoại thông minh phổ thông, khoảng cách hai ống kính sau rất nhỏ ($B \approx 2{,}0\,\text{cm}$, $f = 560{,}2\,\text{px}$), làm sai số lý thuyết $\Delta Z = \frac{Z^2}{f \cdot B}\Delta d$ tăng nhanh theo $Z^2$ (với $\Delta d = 1\,\text{px}$, sai số tăng từ $0{,}09\,\text{m}$ tại $1\,\text{m}$ lên $1{,}43\,\text{m}$ tại $4\,\text{m}$), đồng thời hai camera khác tiêu cự khó đồng bộ 30\,FPS liên tục. Việc gắn thêm cụm camera Stereo chuyên dụng (OAK-D, Intel RealSense) lại làm tăng chi phí, trọng lượng và tiêu hao pin.
+    \item \textbf{Mô hình camera lỗ kim (Pinhole Camera Model):} Ước lượng khoảng cách từ ảnh đơn dựa trên tỷ lệ kích thước vật thể hoặc phép chiếu điểm đáy hộp giới hạn xuống mặt phẳng đất (\emph{Ground-Plane}) kết hợp chiều cao $h_{\text{cam}}$ và góc nghiêng $\text{pitch}$ từ IMU. Chi phí tính toán rất nhỏ ($< 0{,}1\,\text{ms}$), nhưng phụ thuộc chặt vào giả thiết mặt đất phẳng, không phát hiện được vật lạ ngoài danh mục nhãn, vật ngang đầu (H3) và mất phép đo khi vật ở quá gần bị cắt mép khung hình.
+    \item \textbf{Depth Anything 3 (DA3 --- ByteDance):} Khai thác kiến trúc Transformer để dự đoán đồng thời \emph{Depth Map} và \emph{Ray Map}, hỗ trợ ảnh đơn, đa góc nhìn và video nhằm tái tạo hình học không gian nhất quán cao. Tuy đạt chất lượng hình học vượt trội, kiến trúc Transformer có chi phí tính toán và băng thông bộ nhớ lớn, khó chạy thời gian thực song song với mô hình phát hiện vật thể trên thiết bị di động mà không gây quá nhiệt. Do đó, họ mô hình Depth Anything phù hợp hơn ở vai trò đối chứng ngoại tuyến hoặc mô hình tham chiếu trên máy chủ GPU.
+    \item \textbf{Phương án lai triển khai (Monocular Depth nhẹ + Kiểm chéo Pinhole):} Hệ thống kết hợp \texttt{YOLO26n-depth} ($384 \times 384$) đã hiệu chuẩn affine theo môi trường với phép chiếu mặt phẳng đất (\texttt{CameraGeometry.groundPoint}) và nhánh bảo vệ xe gần (\texttt{NearVehicle}). Cách kết hợp này chỉ cần một camera điện thoại, đo được cả vật cản không nhãn ở cự ly rất gần ($\le 1{,}2\,\text{m}$) lẫn ba hành lang \texttt{Trái/Giữa/Phải} ở tốc độ thời gian thực.
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\caption{So sánh kiến trúc bốn phương pháp ước lượng khoảng cách cho bài toán hỗ trợ người khiếm thị.}
+\label{tab:depth_methods_overview}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{p{2.7cm}p{3.0cm}p{3.0cm}p{3.0cm}p{3.0cm}}
+\toprule
+\textbf{Tiêu chí} & \textbf{Stereo Vision (2 camera)} & \textbf{Pinhole Camera Model} & \textbf{Monocular Depth nhẹ + Pinhole (Triển khai)} & \textbf{Depth Anything 3 (DA3)} \\
+\midrule
+Nguyên lý chính & Tam giác hóa thị sai $Z = \frac{f \cdot B}{d}$ & Tỷ lệ kích thước hoặc giao tia nhìn mặt đất + IMU & Mạng độ sâu nhẹ + hiệu chuẩn affine + kiểm chéo Pinhole & Transformer dự đoán \emph{Depth Map} \& \emph{Ray Map} \\
+Phần cứng & 2 camera đồng bộ, baseline rộng & 1 camera điện thoại + IMU & 1 camera điện thoại + IMU & GPU/NPU mạnh (máy chủ / Colab) \\
+Tốc độ di động & Trung bình, tốn đồng bộ luồng & Rất nhanh ($<0{,}1\,\text{ms}$) & Thời gian thực (6\,FPS song song YOLO) & Chậm nếu chạy song song trên điện thoại \\
+Vật lạ / ngang đầu & Tốt khi bề mặt đủ họa tiết & Không hỗ trợ & Hỗ trợ qua bản đồ độ sâu dày đặc & Rất tốt, nhất quán đa góc nhìn \\
+Vai trò trong đề tài & Đối chứng giới hạn baseline smartphone & Kiểm chéo mặt phẳng đất \& bảo vệ xe gần & \textbf{Phương án triển khai chính trên Ace 3V} & Định hướng đối chứng ngoại tuyến \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ==============================================================================
+% PHẦN 2: BỔ SUNG CHƯƠNG 4 — MỤC 4.2.1, 4.2.3, 4.2.6 (TỐI ƯU GPU & TINH CHỈNH VN-12)
+% ==============================================================================
+\paragraph{Tinh chỉnh mô hình VN-12 (bổ sung lớp Ổ gà) và tối ưu triển khai trên OnePlus Ace 3V}
+Nhằm mở rộng phạm vi phát hiện sang lớp nguy cơ bề mặt đường, nhóm tinh chỉnh thử nghiệm \texttt{yolo26n.pt} trên Google Colab (GPU T4, $512 \times 512$, 40 epoch) bằng tổ hợp dữ liệu ổ gà công khai (\texttt{Ryukijano/Pothole-detection-Yolov8}, \texttt{RDD2022} lọc nhãn \texttt{D40} kèm ảnh đường phẳng làm mẫu âm tính khó) và \texttt{COCO128}, kết hợp gán nhãn bù 5 lớp giao thông/trong nhà (\texttt{person}, \texttt{motorbike}, \texttt{car}, \texttt{chair}, \texttt{table}) bằng mô hình giáo viên \texttt{yolo11x.pt}. Tệp xuất \texttt{yolo26n\_vn12\_512\_nhwc\_fp32.tflite} (9{,}40\,MiB, đầu vào $[1, 3, 512, 512]$, đầu ra $[1, 16, 5376]$) được ưu tiên nạp tự động trong \texttt{Yolo26nLiteRtDetector}.
+
+Để khắc phục hiện tượng rơi về CPU XNNPACK bốn luồng trên Android 12+ (GPU Adreno 732), nhóm bổ sung khai báo \texttt{<uses-native-library android:name="libOpenCL.so" android:required="false" />} trong \texttt{AndroidManifest.xml}, khởi tạo trực tiếp \texttt{GpuDelegate} với tùy chọn tính toán FP16 (\texttt{setPrecisionLossAllowed(true)}), đồng thời tối ưu vòng lặp tiền xử lý trong \texttt{YuvFrameConverter.kt} (ghi mảng \texttt{FloatArray} tái sử dụng và sao chép khối một lần vào \texttt{DirectByteBuffer}) và \texttt{FreeSpaceAnalyzer.kt} (tái sử dụng $\cos(\text{pitch}), \sin(\text{pitch})$ đã tính sẵn). Về cơ chế cảnh báo, hệ thống bật chỉ dẫn hướng né chủ động (\texttt{guideStaticCenterObstacle}) phát ``Trái!''/``Phải!'' khi hành lang giữa bị chắn trong tầm $1{,}2\text{--}2{,}5\,\text{m}$ còn một bên trống, cho phép nhánh bảo vệ \texttt{NearVehicle} chạy song song bổ trợ cả khi có Depth, và bổ sung giao diện ghim cố định khung Camera ở nửa trên cùng vùng cuộn thông số độc lập ở nửa dưới.
+
+% ==============================================================================
+% PHẦN 3: CẬP NHẬT CHƯƠNG 4 — MỤC 4.3.3 (BẢNG 4.9a & 4.9b SỐ LIỆU THẬT TỪ .tflite)
+% ==============================================================================
+\begin{table}[htbp]
+\centering
+\caption{So sánh cấu hình \texttt{YOLO26n COCO-416} và \texttt{COCO-512} trên tập \texttt{COCO128} (128 ảnh, 353 đối tượng thuộc 5 lớp chung).}
+\label{tab:yolo_coco_416_vs_512}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{lccc}
+\toprule
+\textbf{Chỉ số (5 lớp chung)} & \textbf{COCO-416 (\texttt{.tflite})} & \textbf{COCO-512 (\texttt{.tflite})} & \textbf{Chênh lệch} \\
+\midrule
+Precision (P) & 0{,}642 & \textbf{0{,}644} & +0{,}002 \\
+Recall (R) & 0{,}536 & \textbf{0{,}579} & +0{,}043 \\
+F1-score & 0{,}584 & \textbf{0{,}610} & +0{,}026 \\
+mAP@0.5 & 0{,}565 & \textbf{0{,}604} & +0{,}039 \\
+mAP@0.5:0.95 & 0{,}403 & \textbf{0{,}417} & +0{,}014 \\
+Độ trễ P95 GPU trên Ace 3V & \textbf{17{,}61\,ms (73{,}1\,FPS)} & 33{,}05\,ms (52{,}9\,FPS) & +15{,}44\,ms \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{Kết quả đánh giá trực tiếp tệp \texttt{yolo26n\_vn12\_512\_nhwc\_fp32.tflite} trên 428 ảnh (1.794 đối tượng thuộc 6 lớp đã huấn luyện).}
+\label{tab:yolo_vn12_eval}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{lccccccc}
+\toprule
+\textbf{Lớp (VN-12)} & \textbf{Ảnh} & \textbf{Mẫu} & \textbf{P} & \textbf{R} & \textbf{F1} & \textbf{mAP@0.5} & \textbf{mAP@0.5:0.95} \\
+\midrule
+\textbf{Tổng hợp (6 lớp)} & \textbf{428} & \textbf{1.794} & \textbf{0{,}854} & \textbf{0{,}756} & \textbf{0{,}802} & \textbf{0{,}841} & \textbf{0{,}534} \\
+\texttt{pothole} (Ổ gà) & 300 & 880 & 0{,}928 & 0{,}745 & 0{,}826 & 0{,}859 & 0{,}449 \\
+\texttt{person} (Người) & 143 & 402 & 0{,}885 & 0{,}721 & 0{,}795 & 0{,}822 & 0{,}520 \\
+\texttt{motorbike} (Xe máy) & 29 & 44 & 0{,}820 & 0{,}795 & 0{,}807 & 0{,}854 & 0{,}537 \\
+\texttt{car} (Ô tô) & 160 & 420 & 0{,}853 & 0{,}781 & 0{,}815 & 0{,}857 & 0{,}585 \\
+\texttt{chair} (Ghế) & 9 & 35 & 0{,}679 & 0{,}725 & 0{,}701 & 0{,}822 & 0{,}525 \\
+\texttt{table} (Bàn) & 10 & 13 & 0{,}958 & 0{,}769 & 0{,}853 & 0{,}832 & 0{,}586 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ==============================================================================
+% PHẦN 4: CẬP NHẬT CHƯƠNG 4 — MỤC 4.3.4 (HIỆU CHUẨN HUBER & SO SÁNH ĐỊNH LƯỢNG 4 PHƯƠNG PHÁP)
+% ==============================================================================
+\begin{table}[htbp]
+\centering
+\caption{So sánh định lượng các phương pháp ước lượng khoảng cách trên cùng 10 khung hình mốc ($1{,}0\text{--}4{,}0\,\text{m}$, ngoài trời, OnePlus Ace 3V).}
+\label{tab:depth_methods_quantitative}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{lccccc}
+\toprule
+\textbf{Phương pháp} & \textbf{Mẫu hợp lệ} & \textbf{MAE (m)} & \textbf{RMSE (m)} & \textbf{AbsRel (\%)} & \textbf{Suy luận} \\
+\midrule
+Pinhole --- Mặt phẳng đất (\texttt{Ground-Plane}) & 8/10\textsuperscript{*} & 0{,}606 & 0{,}774 & 28{,}4\% & $<0{,}1\,\text{ms}$ \\
+Pinhole --- Chiều rộng chuẩn ($1{,}695\,\text{m}$) & 8/10\textsuperscript{*} & 0{,}788 & 0{,}925 & 28{,}8\% & $<0{,}1\,\text{ms}$ \\
+Depth Anything V2 Metric Outdoor (chưa calib) & 10/10 & 4{,}152 & 4{,}295 & 208{,}7\% & 398\,ms (PC CPU) \\
+Depth Anything V2 Metric Outdoor + Huber & 10/10 & 0{,}333 & 0{,}404 & 16{,}5\% & 398\,ms (PC CPU) \\
+YOLO26n-Depth 384 (trước calib, $1{,}12 / -0{,}15$) & 10/10 & 1{,}364 & 1{,}510 & 64{,}4\% & 29\,ms (Ace 3V GPU) \\
+\textbf{YOLO26n-Depth 384 + Huber ($0{,}780 / -0{,}309$)} & \textbf{10/10} & \textbf{0{,}234} & \textbf{0{,}293} & \textbf{11{,}5\%} & \textbf{29\,ms (Ace 3V GPU)} \\
+\bottomrule
+\multicolumn{6}{l}{\footnotesize \textsuperscript{*}Pinhole mất 2/2 mẫu tại mốc $1{,}0\,\text{m}$ do đầu xe tràn khung hình làm mất hộp phát hiện/mép đáy.}
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.96\textwidth]{figures/fig4_10_depth_methods_comparison.png}
+\caption{Đối chiếu khoảng cách ước lượng và sai số MAE giữa các phương pháp trên 10 khung hình mốc ($1{,}0\text{--}4{,}0\,\text{m}$, OnePlus Ace 3V).}
+\label{fig:depth_methods_comparison}
+\end{figure}
+
+% ==============================================================================
+% PHẦN 5: CẬP NHẬT CHƯƠNG 4 — MỤC 4.3.7 (GATE 1 CPU VS GPU & PHIÊN CHẠY BỀN 30 PHÚT)
+% ==============================================================================
+\begin{table}[htbp]
+\centering
+\caption{Đối chứng độ trễ Gate 1 giữa CPU XNNPACK (4 luồng) và LiteRT GPU Delegate (FP16) trên OnePlus Ace 3V (\texttt{OnePlus PJF110}, Android 16).}
+\label{tab:gate1_cpu_vs_gpu}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{lccccc}
+\toprule
+\textbf{Mô hình \texttt{.tflite}} & \textbf{CPU P50/P95 (ms)} & \textbf{GPU P50/P95 (ms)} & \textbf{GPU FPS} & \textbf{Tăng tốc (P95)} & \textbf{Gate 1} \\
+\midrule
+\texttt{yolo26n\_coco\_416\_fp32} & 43{,}88 / 50{,}62 & \textbf{12{,}56 / 17{,}61} & \textbf{73{,}1} & 2{,}87$\times$ & Đạt \\
+\texttt{yolo26n\_coco\_512\_fp32} & 87{,}90 / 97{,}46 & \textbf{17{,}54 / 33{,}05} & \textbf{52{,}9} & 2{,}95$\times$ & Đạt \\
+\texttt{yolo26n\_vn12\_512\_nhwc\_fp32} & 69{,}90 / 72{,}07 & \textbf{19{,}26 / 25{,}56} & \textbf{49{,}5} & 2{,}82$\times$ & Đạt \\
+\texttt{yolo26n\_depth\_384} & 249{,}65 / 411{,}35 & \textbf{18{,}0 / 29{,}0}\textsuperscript{*} & \textbf{5{,}99}\textsuperscript{*} & \textbf{14{,}2$\times$} & \textbf{Đạt ($\le 150\,\text{ms}$)} \\
+\bottomrule
+\multicolumn{6}{l}{\footnotesize \textsuperscript{*}Số liệu GPU của \texttt{yolo26n\_depth\_384} thu trực tiếp từ phiên chạy song song 30{,}5 phút ($n = 1.785$ mẫu).}
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.88\textwidth]{figures/fig4_12_cpu_vs_gpu_ace3v.png}
+\caption{So sánh độ trễ suy luận tại phân vị P95 giữa CPU XNNPACK và LiteRT GPU Delegate FP16 trên OnePlus Ace 3V.}
+\label{fig:cpu_vs_gpu_ace3v}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\caption{Tổng hợp kết quả phiên thử nghiệm chạy bền liên tục 30{,}47 phút (\texttt{telemetry\_1798186783247.csv}, 1.795 bản ghi, Pin $46\% \rightarrow 33\%$) trên OnePlus Ace 3V.}
+\label{tab:endurance_30min}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{lcc}
+\toprule
+\textbf{Chỉ tiêu đánh giá (30{,}47 phút liên tục)} & \textbf{Kết quả đo thực tế} & \textbf{Mục tiêu} \\
+\midrule
+YOLO VN-12 512 --- Tốc độ thực tế ($n=1.785$) & Mean 14{,}86\,FPS (P50: 14{,}90; Max: 15{,}60) & 15--20\,FPS (\texttt{NORMAL}) \\
+YOLO VN-12 512 --- Thời gian suy luận & Mean 17{,}40\,ms (P50: 16{,}0; P95: 28{,}0\,ms) & --- \\
+Depth 384 --- Tốc độ thực tế ($n=1.785$) & \textbf{Mean 5{,}99\,FPS} (P50: 6{,}00; Max: 7{,}40) & 5--8\,FPS (\texttt{NORMAL}) \\
+Depth 384 --- Thời gian suy luận ($L_{P95}$) & \textbf{P95 = 29{,}0\,ms} (Mean 19{,}86; P50: 18{,}0\,ms) & $L_{P95} \le 150\,\text{ms}$ \\
+Nhiệt độ pin \& trạng thái nhiệt & $29{,}0\text{--}30{,}3\,^\circ\text{C}$ ($+0{,}7\,^\circ\text{C}$), \textbf{100\% \texttt{NONE/NORMAL}} & Không giảm xung \\
+Mức tiêu hao pin & $46\% \rightarrow 33\%$ (hao 13\% / 30 phút $\approx$ 3{,}8\,giờ/sạc) & Hợp lý \\
+Độ ổn định Watchdog \& sự cố & \texttt{NORMAL} 98{,}16\% (1.762/1.795), \textbf{0 crash} & Ổn định liên tục \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.96\textwidth]{figures/fig4_7_endurance_30min_ace3v.png}
+\caption{Diễn biến FPS, thời gian suy luận và nhiệt độ pin trong phiên thử chạy bền 30{,}5 phút trên OnePlus Ace 3V (Pin $46\% \rightarrow 33\%$, 100\% chế độ \texttt{NORMAL}).}
+\label{fig:endurance_30min_ace3v}
+\end{figure}
+
+% ==============================================================================
+% PHẦN 6: HÌNH MINH HỌA THỰC ĐỊA MỚI (THAY THẾ / BỔ SUNG HÌNH 4.8)
+% ==============================================================================
+\begin{figure}[htbp]
+\centering
+\begin{minipage}{0.32\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig4_8a_field_pothole_vn12.jpg}
+    \small (a) Phát hiện ổ gà VN-12 (\texttt{pothole})
+\end{minipage}\hfill
+\begin{minipage}{0.32\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig4_8b_field_post_calib_person_ui.jpg}
+    \small (b) Đo người $1{,}11\,\text{m}$ sau hiệu chuẩn \& giao diện 2 tầng
+\end{minipage}\hfill
+\begin{minipage}{0.32\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig4_8c_field_nav_left_motorbike.jpg}
+    \small (c) Chỉ dẫn né \texttt{LEFT} với xe máy $1{,}60\,\text{m}$
+\end{minipage}
+\caption{Minh họa kết quả vận hành thực địa trên OnePlus Ace 3V với mô hình VN-12 và hệ số hiệu chuẩn Huber.}
+\label{fig:field_demo_ace3v}
+\end{figure}

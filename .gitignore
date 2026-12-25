@@ -41,3 +41,4 @@ Thumbs.db
 
 # Gradle (core_engine)
 .kotlin/
+core_engine/bin/

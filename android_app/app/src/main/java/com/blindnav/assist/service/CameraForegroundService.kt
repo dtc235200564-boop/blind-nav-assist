@@ -40,12 +40,19 @@ import com.blindnav.assist.sensor.ThermalMonitorController
 import com.blindnav.assist.telemetry.TelemetryCsvFormatter
 import com.blindnav.assist.telemetry.TelemetryCsvLogger
 import com.blindnav.assist.ui.MainActivity
+import vn.blindnav.core.AlertLevel
 import vn.blindnav.core.BlindNavCoreEngine
+import vn.blindnav.core.EngineConfig
 import vn.blindnav.core.EngineOutput
 import vn.blindnav.core.Environment
+import vn.blindnav.core.FreeSpaceConfig
 import vn.blindnav.core.HazardAlert
 import vn.blindnav.core.Mode
 import vn.blindnav.core.RawDetection
+import vn.blindnav.core.RiskConfig
+import vn.blindnav.core.SchedulerConfig
+import vn.blindnav.core.WatchdogConfig
+import vn.blindnav.core.WatchdogState
 import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -95,6 +102,9 @@ class CameraForegroundService : LifecycleService() {
     private val nearVehicle = NearVehicle()
     @Volatile private var noDepthFile = false
     @Volatile private var cameraHeight = 1.25
+    @Volatile private var currentHCamM: Float = 1.25f
+    @Volatile private var currentLStepM: Float = 0.70f
+    @Volatile private var cpuFallbackEngineActive: Boolean = false
     private var imuWasStale: Boolean? = null
 
     private fun submit(worker: ExecutorService?, busy: AtomicBoolean, task: () -> Unit) {
@@ -282,7 +292,16 @@ class CameraForegroundService : LifecycleService() {
                         if (isServiceDestroyed.get()) return@scheduleWithFixedDelay
                         val engine = coreEngine ?: return@scheduleWithFixedDelay
                         val alert = engine.onWatchdogTick(nowNs)
-                        AppPipelineSession.updateRuntimeStatus { it.copy(watchdogState = engine.watchdogState) }
+                        val wdState = engine.watchdogState
+                        AppPipelineSession.updateRuntimeStatus { current ->
+                            val prevAlert = current.lastAlert
+                            val clearFailSafeBanner = prevAlert?.level == AlertLevel.FAIL_SAFE && wdState == WatchdogState.NORMAL
+                            current.copy(
+                                watchdogState = wdState,
+                                lastAlert = if (clearFailSafeBanner) null else prevAlert,
+                                lastAlertClassId = if (clearFailSafeBanner) null else current.lastAlertClassId
+                            )
+                        }
                         if (alert != null) handleAlert(alert, interruptCurrent = true)
                     }
                 } catch (ex: Throwable) {
@@ -362,19 +381,75 @@ class CameraForegroundService : LifecycleService() {
         return if (isRunningOnEmulator()) Mode.SEVERE else thermalMode
     }
 
-    private fun rebuildCoreEngine(configs: LoadedTeamConfigs, hCamM: Float, lStepM: Float) {
+    private fun rebuildCoreEngine(
+        configs: LoadedTeamConfigs,
+        hCamM: Float,
+        lStepM: Float,
+        cpuFallback: Boolean = cpuFallbackEngineActive
+    ) {
+        currentHCamM = hCamM
+        currentLStepM = lStepM
+        cpuFallbackEngineActive = cpuFallback
         val mode = effectiveWatchdogMode(AppPipelineSession.latestThermalTelemetry.mappedCoreMode)
         val env = AppPipelineSession.runtimeStatus.environment
         cameraHeight = hCamM.coerceAtLeast(0.5f).toDouble()
+        val intr = configs.calibration.intrinsics
+        val riskConfig = RiskConfig(
+            lateralPerU = intr.width / intr.fx,
+            guideStaticCenterObstacle = true
+        )
+        // Depth map thật 384x384 với hệ số affine tạm (PROVISIONAL) dễ gây HỤT giả trên đường phẳng và H3 giả vào trời/cây.
+        // Tạm tắt Depth drop-off & head-hazard ở tầng app (ổ gà thật đã do YOLO VN-12 đảm nhận) để 3 ô TRÁI/GIỮA/PHẢI sạch sẽ và chỉ dẫn né hoạt động ổn định.
+        val freeSpaceConfig = FreeSpaceConfig(
+            minPixels = 36,
+            dropoffMinPixels = 90,
+            enableDropoffDetection = false,
+            enableHeadHazardDetection = false
+        )
+        val schedulerConfig = SchedulerConfig(
+            highCooldownMs = 3_500L,
+            criticalCooldownMs = 2_500L
+        )
+        val engineConfig = if (cpuFallback) {
+            EngineConfig(
+                watchdog = WatchdogConfig(minStaleMs = CPU_FALLBACK_MIN_STALE_MS),
+                freeSpace = freeSpaceConfig,
+                risk = riskConfig,
+                scheduler = schedulerConfig,
+                depthMatchToleranceMs = CPU_FALLBACK_DEPTH_MATCH_MS
+            )
+        } else {
+            EngineConfig(
+                freeSpace = freeSpaceConfig,
+                risk = riskConfig,
+                scheduler = schedulerConfig,
+                depthMatchToleranceMs = GPU_DEPTH_MATCH_MS
+            )
+        }
         coreEngine = BlindNavCoreEngine(
             calibration = configs.calibration,
             classRegistry = configs.classRegistry,
             hCamM = hCamM.coerceAtLeast(0.5f),
             lStepM = lStepM.coerceAtLeast(0.3f),
+            config = engineConfig,
             initialMode = mode,
             initialEnvironment = env
         )
-        Log.d(TAG, "[FGS_FINAL] BlindNavCoreEngine initialized (hCam=${"%.3f".format(hCamM)}m, lStep=${"%.3f".format(lStepM)}m, mode=$mode, env=$env)")
+        Log.d(
+            TAG,
+            "[FGS_FINAL] BlindNavCoreEngine initialized (hCam=${"%.3f".format(hCamM)}m, lStep=${"%.3f".format(lStepM)}m, mode=$mode, env=$env, cpuFallback=$cpuFallback)"
+        )
+    }
+
+    private fun refreshEngineForActiveDelegates() {
+        val configs = loadedConfigs ?: return
+        val needCpuFallback = (yoloDetector?.fellBackToCpu == true) || (depthEstimator?.isUsingCpuFallback == true)
+        synchronized(decisions) {
+            if (isServiceDestroyed.get()) return
+            if (needCpuFallback != cpuFallbackEngineActive) {
+                rebuildCoreEngine(configs, currentHCamM, currentLStepM, cpuFallback = needCpuFallback)
+            }
+        }
     }
 
     private fun loadOnDeviceModelsAsync() {
@@ -393,6 +468,7 @@ class CameraForegroundService : LifecycleService() {
             yoloDetector = det
             val note = det?.detectorName ?: "Chưa có file yolo26n_vn12/coco .tflite trong /files/models/"
             AppPipelineSession.updateRuntimeStatus { it.copy(yoloModelNote = note) }
+            refreshEngineForActiveDelegates()
             Log.d(TAG, "[MODELS] YOLO -> $note")
         }
         depthExecutor?.execute {
@@ -412,6 +488,7 @@ class CameraForegroundService : LifecycleService() {
             noDepthFile = missing
             val note = dep?.activeModelSummary() ?: if (missing) "Thiếu Depth .tflite • Xe gần theo YOLO/hình học" else "Lỗi nạp Depth"
             AppPipelineSession.updateRuntimeStatus { it.copy(depthModelNote = note) }
+            refreshEngineForActiveDelegates()
             Log.d(TAG, "[MODELS] Depth -> $note")
         }
     }
@@ -507,7 +584,7 @@ class CameraForegroundService : LifecycleService() {
                         if (isServiceDestroyed.get() || engine == null || engine !== coreEngine) return@submit
                         val out = engine.onDetections(frameId, timestampNs, result.rawDetections)
                         handleEngineOutput(out)
-                        if (noDepthFile && out.alert == null) {
+                        if (out.alert == null && out.watchdogState != WatchdogState.FAIL_SAFE) {
                             val now = AppPipelineSession.clock.elapsedRealtimeNanos()
                             val intr = loadedConfigs?.calibration?.intrinsics ?: return@submit
                             val pitch = imu.filteredPitchDeg.takeUnless { imu.isStale(now) }
@@ -781,6 +858,9 @@ class CameraForegroundService : LifecycleService() {
         private const val NOTIFICATION_ID = 1001
         private const val HEARTBEAT_INTERVAL_NS = 1_000_000_000L
         private const val WATCHDOG_TICK_MS = 100L
+        private const val GPU_DEPTH_MATCH_MS = 200L
+        private const val CPU_FALLBACK_MIN_STALE_MS = 2_000L
+        private const val CPU_FALLBACK_DEPTH_MATCH_MS = 500L
 
         const val ACTION_START = "com.blindnav.assist.action.START_CAMERA_FGS"
         const val ACTION_STOP = "com.blindnav.assist.action.STOP_CAMERA_FGS"

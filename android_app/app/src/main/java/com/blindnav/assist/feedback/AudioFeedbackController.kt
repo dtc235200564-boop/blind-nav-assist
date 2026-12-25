@@ -39,6 +39,8 @@ object AlertClipSelector {
         if (alert.level == AlertLevel.CRITICAL) return SoundClipKey.STOP
         if (alert.audioClip == AudioClip.STOP && classId == 1) return SoundClipKey.MOTORBIKE
         if (alert.audioClip == AudioClip.STOP && classId == 2) return SoundClipKey.CAR
+        if (alert.audioClip == AudioClip.STOP && classId == 5) return SoundClipKey.POTHOLE
+        if (alert.audioClip == AudioClip.STOP && (classId == 6 || classId == 7)) return SoundClipKey.STAIRS
         return when (alert.audioClip) {
             AudioClip.STOP -> SoundClipKey.STOP
             AudioClip.LEFT -> SoundClipKey.LEFT

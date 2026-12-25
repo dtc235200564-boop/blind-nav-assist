@@ -2,6 +2,7 @@ package vn.blindnav.core
 
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.sin
 
 /** Ba hành lang trước mặt người dùng: Trái / Giữa / Phải. */
@@ -88,6 +89,9 @@ data class FreeSpaceConfig(
     val obstacleMaxHeightM: Double = 2.2,
     val headMinHeightM: Double = 1.0,
     val minPixels: Int = 6,
+    val dropoffMinPixels: Int = 0, // <= 0 thì dùng chung minPixels (tăng lên trên depth map 384x384 để chống báo ổ gà giả)
+    val enableDropoffDetection: Boolean = true, // false khi Depth chưa hiệu chuẩn affine thực địa (tránh HỤT giả trên đường phẳng)
+    val enableHeadHazardDetection: Boolean = true, // false khi Depth chưa hiệu chuẩn affine thực địa (tránh H3 giả vào cây/trời)
     val nearPercentile: Double = 10.0,
     val sampleStep: Int = 2,
     val labeledBoxMargin: Float = 0.02f,
@@ -180,38 +184,43 @@ class FreeSpaceAnalyzer(
                     }
                 }
                 if (!valid) continue
-                val p = CameraGeometry.pointFromDepth(xN, yN, zC, intr, pitchDeg)
-                if (p.forward <= 0.0) continue
-                val zoneIdx = zoneOf(p.lateral) ?: continue
-                val above = hCamM - p.down
+                val forward = zC * rayForward
+                if (forward <= 0.0) continue
+                val lateral = zC * rx
+                val zoneIdx = zoneOf(lateral) ?: continue
+                val down = zC * rayDown
+                val above = hCamM - down
                 val inHeadZone = yN <= calibration.headZoneMaxYNorm
 
-                if (above >= config.obstacleMinHeightM && above <= config.obstacleMaxHeightM && p.forward <= config.lookaheadM) {
-                    obstacles[zoneIdx].add(p.forward)
-                    if (above < config.headMinHeightM) lowObstacles[zoneIdx].add(p.forward)
+                if (above >= config.obstacleMinHeightM && above <= config.obstacleMaxHeightM && forward <= config.lookaheadM) {
+                    obstacles[zoneIdx].add(forward)
+                    if (above < config.headMinHeightM) lowObstacles[zoneIdx].add(forward)
                     val inBox = boxes.any { xN >= it.xMin && xN <= it.xMax && yN >= it.yMin && yN <= it.yMax }
-                    if (!inBox) unlabeled[zoneIdx].add(p.forward)
+                    if (!inBox) unlabeled[zoneIdx].add(forward)
                 }
-                if (!inHeadZone && -above > calibration.dropoffDeltaZM) {
+                if (config.enableDropoffDetection && !inHeadZone && -above > calibration.dropoffDeltaZM) {
                     // Điểm đất thấp nằm SAU mép bậc. Tia nhìn này lẽ ra chạm mặt đất bình thường ở
                     // forward·h_cam/down: đó là vị trí mép bậc (chỗ hụt chân), dùng làm khoảng cách.
-                    val edgeForward = p.forward * hCamM / p.down
+                    val edgeForward = forward * hCamM / down
                     if (edgeForward <= config.lookaheadM) dropoffs[zoneIdx].add(edgeForward)
                 }
-                if (inHeadZone && zoneIdx == Zone.CENTER.ordinal && above >= config.headMinHeightM &&
-                    above <= config.obstacleMaxHeightM && p.horiz <= calibration.headHazardThresholdM
+                if (config.enableHeadHazardDetection && inHeadZone && zoneIdx == Zone.CENTER.ordinal &&
+                    above >= config.headMinHeightM && above <= config.obstacleMaxHeightM
                 ) {
-                    head.add(p.horiz)
+                    val horiz = hypot(forward, lateral)
+                    if (horiz <= calibration.headHazardThresholdM) head.add(horiz)
                 }
             }
             py += step
         }
 
-        fun near(b: Bucket): Double? = if (b.n >= config.minPixels) percentileInPlace(b.data, b.n, config.nearPercentile) else null
+        fun near(b: Bucket, minPx: Int = config.minPixels): Double? =
+            if (b.n >= minPx) percentileInPlace(b.data, b.n, config.nearPercentile) else null
 
+        val dropoffMinPx = if (config.dropoffMinPixels > 0) config.dropoffMinPixels else config.minPixels
         val zones = Zone.entries.map { z ->
             val o = near(obstacles[z.ordinal])
-            val d = near(dropoffs[z.ordinal])
+            val d = near(dropoffs[z.ordinal], dropoffMinPx)
             val ground = groundCoverage[z.ordinal]
             val seen = ground.total >= config.minPixels && ground.ratio() >= config.minCoverage &&
                 upperCoverage[z.ordinal].ratio() >= config.minCoverage
